@@ -20,12 +20,13 @@ public:
 		bAlignFirstKeyToPlayhead = true;
 	}
 
+	/** If true, the earliest selected key lands on the playhead; otherwise the latest one does. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bAlignFirstKeyToPlayhead;
 
 protected:
 
-	virtual void InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditoro) override;
+	virtual void InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 	virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
 	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 

@@ -1,0 +1,21 @@
+# Fast checks that need no Unreal Engine. Runs on GitHub's own runners on every push and PR.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  repo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate plugin descriptor, engine list, changelog and committed files
+        run: python Scripts/repo_tools.py check

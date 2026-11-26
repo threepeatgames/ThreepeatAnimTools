@@ -2,6 +2,8 @@
 
 #include "ThreepeatAnimTools.h"
 
+DEFINE_LOG_CATEGORY(LogTatools);
+
 #define LOCTEXT_NAMESPACE "FThreepeatAnimToolsModule"
 
 void FThreepeatAnimToolsModule::StartupModule()

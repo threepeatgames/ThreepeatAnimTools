@@ -1,32 +1,27 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "1.0",
+	"Version": 20100,
+	"VersionName": "2.1.0",
 	"FriendlyName": "Threepeat Anim Tools (Tatools)",
-	"Description": "",
-	"Category": "Other",
+	"Description": "Animator tools for Sequencer: a control rig picker for MetaHuman and UE5 Mannequin rigs, plus Curve Editor filters (Make Hold, Align to First/Last Key, Shift Keys to Playhead).",
+	"Category": "Animation",
 	"CreatedBy": "Threepeat Games",
 	"CreatedByURL": "https://www.youtube.com/@threepeatgames",
-	"DocsURL": "",
+	"DocsURL": "https://github.com/threepeatgames/ThreepeatAnimTools#readme",
 	"MarketplaceURL": "com.epicgames.launcher://ue/Fab/product/576ae5f6-df60-42cc-b0e7-5681beb6d585",
 	"FabURL": "com.epicgames.launcher://ue/Fab/product/576ae5f6-df60-42cc-b0e7-5681beb6d585",
-	"SupportURL": "",
+	"SupportURL": "https://github.com/threepeatgames/ThreepeatAnimTools/issues",
 	"EngineVersion": "5.6.0",
 	"CanContainContent": true,
-	"Installed": true,
 	"Modules": [
 		{
 			"Name": "ThreepeatAnimTools",
 			"Type": "Editor",
-			"LoadingPhase": "PreLoadingScreen",
+			"LoadingPhase": "Default",
 			"PlatformAllowList": [
 				"Win64",
 				"Mac",
-				"Linux",
-				"IOS",
-				"Android"
-			],
-			"PlatformDenyList": [
+				"Linux"
 			]
 		}
 	],

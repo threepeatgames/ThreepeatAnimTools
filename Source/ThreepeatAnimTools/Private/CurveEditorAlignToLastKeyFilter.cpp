@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "CurveEditorAlignToLastKeyFilter.h"
+#include "ThreepeatAnimTools.h"
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -73,8 +74,7 @@ void UCurveEditorAlignToLastKeyFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor>
 	}
 
 
-	UE_LOG(LogTemp, Warning, TEXT("Testing!"));
-	UE_LOG(LogTemp, Warning, TEXT("Num curves: %d, num keys total: %d"), InKeysToOperateOn.Num(), totalKeys);
+	UE_LOG(LogTatools, Verbose, TEXT("AlignToKey: num curves: %d, num keys total: %d"), InKeysToOperateOn.Num(), totalKeys);
 
 
 	
@@ -137,13 +137,13 @@ void UCurveEditorAlignToLastKeyFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor>
 
 			/*float LastKeyVal = SelectedKeyPositions[KeyHandles.Num() - 1].OutputValue;
 			float SecondToLastKeyVal = SelectedKeyPositions[KeyHandles.Num() - 2].OutputValue;*/
-			float LastKeyVal = SelectedKeyPositions[lastKeyIndex].OutputValue;
-			float SecondToLastKeyVal = SelectedKeyPositions[secondOutIndex].OutputValue;
+			const double LastKeyVal = SelectedKeyPositions[lastKeyIndex].OutputValue;
+			const double SecondToLastKeyVal = SelectedKeyPositions[secondOutIndex].OutputValue;
 
 
-			float diffToAdd = LastKeyVal - SecondToLastKeyVal;
+			const double diffToAdd = LastKeyVal - SecondToLastKeyVal;
 
-			UE_LOG(LogTemp, Warning, TEXT("Curves[%s]: secondToLast( %f ), last( %f )"), *(Curve->GetIntentionName()), SecondToLastKeyVal, LastKeyVal);
+			UE_LOG(LogTatools, Verbose, TEXT("Curves[%s]: secondToLast( %f ), last( %f )"), *(Curve->GetIntentionName()), SecondToLastKeyVal, LastKeyVal);
 
 			// reset the old calculated key positions
 			NewKeyPositions.Reset();

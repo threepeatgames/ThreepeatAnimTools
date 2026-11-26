@@ -1,6 +1,6 @@
 # Threepeat Anim Tools (TATools)
 
-This repository contains Unreal 5.4+ curve editor filters and a heavily-modified MetaHuman character picker that works for both Metahuman and UE5-Mannequin-based control rigs.
+This repository contains Unreal 5.6+ curve editor filters and a heavily-modified MetaHuman character picker that works for both Metahuman and UE5-Mannequin-based control rigs.
 
 <!--![Picker full view](tatools_fullview.jpg "TATools Full View")-->
 <img src="tatools_fullview.jpg" width=400 />
@@ -26,13 +26,27 @@ I'm building and releasing these tools to make animating in Unreal easier and fa
 
 See Announcement/Walkthrough Video (above) for detailed step-by-step instructions.
 
-This repo is a packaged version (with source code) of the plugin, so you can either download a zip or just clone this directly into your Plugins folder:
+### Recommended: download a release
 
-1. Go to the Unreal 5.4+ project where you'd like to install Threepeat AnimTools (TATools)
-2. create a `Plugins` folder in the root of the project (it will be alongside the `Content` folder, for example)
-3.  In the Plugins folder, run `git clone https://github.com/threepeatgames/ThreepeatAnimTools` or whatever your favorite git cloning is... Alternatively, just download the zip and extract it into the `Plugins` folder.
-4.  You should now see a `ThreepeatAnimTools` folder inside `Plugins`
-5.  restart your Unreal Project
+1. Go to [Releases](https://github.com/threepeatgames/ThreepeatAnimTools/releases) and download `ThreepeatAnimTools-<version>-UE<your engine>-Win64.zip`.
+2. In your Unreal project, create a `Plugins` folder next to the `Content` folder if there isn't one.
+3. Unzip into `Plugins`, so you have `Plugins/ThreepeatAnimTools/ThreepeatAnimTools.uplugin`.
+4. Restart your Unreal project.
+
+Tatools is also available on [Fab](https://www.fab.com/listings/576ae5f6-df60-42cc-b0e7-5681beb6d585).
+
+Older engines: UE 5.4 and 5.5 builds are on the 2.0.1 releases (`REL2_0_1_UE54`, `REL2_0_1_UE55`).
+
+### From source (requires Visual Studio)
+
+Cloning the repo gives you source code only, with no compiled binaries. This works only if your project is a C++ project and you have Visual Studio set up for Unreal.
+
+1. In your project's `Plugins` folder, run `git clone https://github.com/threepeatgames/ThreepeatAnimTools`
+2. Open the project. Unreal will offer to compile the plugin; click Yes.
+
+## Building and releasing
+
+Maintainers: see [Docs/Releasing.md](Docs/Releasing.md) for adding a new engine version and publishing a release. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Supporting the project
 

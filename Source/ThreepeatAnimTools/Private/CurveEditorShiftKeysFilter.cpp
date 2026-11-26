@@ -2,8 +2,7 @@
 
 
 #include "CurveEditorShiftKeysFilter.h"
-
-// Fill out your copyright notice in the Description page of Project Settings.
+#include "ThreepeatAnimTools.h"
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -56,8 +55,8 @@ void UCurveEditorShiftKeysFilter::InitializeFilter_Impl(TSharedRef<FCurveEditor>
 
 bool UCurveEditorShiftKeysFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
-	//return bCustomRangeOverride || 
-	return InCurveEditor->GetSelection().Count() > 0;
+	// Needs a timeline (playhead) to shift to; curve editors without one (e.g. asset curve editors) can't use this filter.
+	return InCurveEditor->GetTimeSliderController().IsValid() && InCurveEditor->GetSelection().Count() > 0;
 }
 
 void UCurveEditorShiftKeysFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
@@ -70,10 +69,16 @@ void UCurveEditorShiftKeysFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCu
 
 	int totalKeys = 0;
 
-	//TODO: get playhead time.
-	FFrameTime currentPlayhead = InCurveEditor->GetTimeSliderController()->GetScrubPosition();
-	double multiplier = InCurveEditor->GetTimeSliderController()->GetDisplayRate().AsDecimal() * InCurveEditor->GetTimeSliderController()->GetTickResolution().AsInterval();
-	double currentPlayheadTimeSeconds = currentPlayhead.AsDecimal() * multiplier / InCurveEditor->GetTimeSliderController()->GetDisplayRate().AsDecimal();
+	const TSharedPtr<ITimeSliderController> TimeSliderController = InCurveEditor->GetTimeSliderController();
+	if (!TimeSliderController.IsValid())
+	{
+		UE_LOG(LogTatools, Warning, TEXT("Shift Keys to Playhead: this curve editor has no playhead."));
+		return;
+	}
+
+	// Scrub position is in tick-resolution frames; curve key times are in seconds.
+	const FFrameTime currentPlayhead = TimeSliderController->GetScrubPosition();
+	const double currentPlayheadTimeSeconds = TimeSliderController->GetTickResolution().AsSeconds(currentPlayhead);
 
 	//TODO:
 	// walk the sets and get the first key time for each, find start/end time closest to the playhead based on whether we're aligning
@@ -84,8 +89,7 @@ void UCurveEditorShiftKeysFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCu
 	}
 
 
-	UE_LOG(LogTemp, Warning, TEXT("Testing, currentPlayheadTime: %d, %lf , displayrate %lf!"), InCurveEditor->GetTimeSliderController().IsValid(), currentPlayhead.AsDecimal()*multiplier, InCurveEditor->GetTimeSliderController()->GetDisplayRate().AsDecimal());
-	UE_LOG(LogTemp, Warning, TEXT("Num curves: %d, num keys total: %d"), InKeysToOperateOn.Num(), totalKeys);
+	UE_LOG(LogTatools, Verbose, TEXT("ShiftKeys: playhead %lf s, num curves: %d, num keys total: %d"), currentPlayheadTimeSeconds, InKeysToOperateOn.Num(), totalKeys);
 
 
 	int curveNum = 0;
@@ -121,7 +125,7 @@ void UCurveEditorShiftKeysFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCu
 			MinKey = FMath::Min(Key.InputValue, MinKey);
 			MaxKey = FMath::Max(Key.InputValue, MaxKey);
 		}
-		UE_LOG(LogTemp, Warning, TEXT("Curve[%d] minmax( %lf, %lf )"), curveNum, MinKey, MaxKey);
+		UE_LOG(LogTatools, Verbose, TEXT("Curve[%d] minmax( %lf, %lf )"), curveNum, MinKey, MaxKey);
 		curveNum++;
 	}
 	double diffToAdd = 0;

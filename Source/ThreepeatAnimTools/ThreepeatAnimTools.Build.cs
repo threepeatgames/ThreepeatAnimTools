@@ -1,77 +1,50 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 using UnrealBuildTool;
-using System.IO;
 
 public class ThreepeatAnimTools : ModuleRules
 {
 	public ThreepeatAnimTools(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
-		PublicIncludePaths.AddRange(
-			new string[] {
-				// ... add public include paths required here ...
-			}
-			);
-				
-		
-		PrivateIncludePaths.AddRange(
-			new string[] {
-				Path.Combine(GetModuleDirectory("LevelSequenceEditor"), "Private")
-			}
-			);
-			
-		
+
+		// Only public engine headers are used. Do not add other modules' Private folders to the
+		// include path: those headers change without notice between engine versions and are the
+		// most common reason a plugin stops compiling on a new engine release.
+
+		// Modules whose types appear in this plugin's public headers.
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
-                "CoreUObject", "Engine", "InputCore", "MovieScene", "MovieSceneTracks", "LevelSequence", "Sequencer", "ApplicationCore"
-				// ... add other public dependencies that you statically link with here ...
-			}
-			);
-
-        PrivateIncludePathModuleNames.AddRange(new string[] { "Sequencer" });
-
-        PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-                "AssetDefinition",
-                "CoreUObject",
+				"CoreUObject",
 				"Engine",
-                "EditorFramework",
-                "CurveEditor",
-                "UnrealEd",
-                "Slate",
-				"SlateCore",
-				"MovieScene",
-                "MovieSceneTracks",
-                "MovieSceneTools",
-                "SequencerCore",
-                "Sequencer",
-                "LevelSequenceEditor",
-				"ClassViewer",
-                "AssetTools",
-				"LevelSequence",
-                "SequencerScripting",
-				"ApplicationCore"
-
-				// ... add private dependencies that you statically link with here ...	
+				"CurveEditor",
 			}
-            );
+		);
 
-	        /*if (Target.bBuildEditor)
-		    {
-			    PrivateDependencyModuleNames.Add("UnrealEd");
-			}*/	
-
-
-        DynamicallyLoadedModuleNames.AddRange(
+		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				// ... add any modules that your module loads dynamically here ...
+				"ApplicationCore",
+				"AssetDefinition",
+				"AssetTools",
+				"ClassViewer",
+				"EditorFramework",
+				"InputCore",
+				"Slate",
+				"SlateCore",
+				"UnrealEd",
+				"LevelSequence",
+				"LevelSequenceEditor",
+				"MovieScene",
+				"MovieSceneTracks",
+				"MovieSceneTools",
+				"Sequencer",
+				"SequencerCore",
+				"SequencerScripting",
+				"TimeManagement",
 			}
-			);
+		);
 	}
 }

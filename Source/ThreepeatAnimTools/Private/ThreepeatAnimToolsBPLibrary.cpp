@@ -2,53 +2,145 @@
 
 #include "ThreepeatAnimToolsBPLibrary.h"
 #include "ThreepeatAnimTools.h"
-//#include "ILevelSequenceEditorToolkit.h"
-#include <AssetRegistry/AssetRegistryModule.h>
-#include <Editor/Sequencer/Public/SequencerUtilities.h>
-#include <Editor/Sequencer/Public/MVVM/ViewModels/SequencerEditorViewModel.h>
-#include <Editor/Sequencer/Public/MVVM/CurveEditorExtension.h>
+#include "TatoolsCompat.h"
+
 #include "CurveEditor.h"
-#include <Editor/CurveEditor/Public/Filters/CurveEditorEulerFilter.h>
-#include "CurveEditorMakeHoldFilter.h"
 #include "CurveEditorAlignToLastKeyFilter.h"
-#include "ISequencer.h"
-#include "MovieScene.h"
-#include "MovieSceneTrack.h"
-//#include "MovieSceneFloatTrack.h"
-#include "MovieSceneSection.h"
-#include "Curves/RichCurve.h"
-//#include "Curves/CurveEditor.h""
-#include "ISequencerModule.h"
-#include "MovieSceneToolHelpers.h"
-//#include "LevelSequenceEditorBlueprintLibrary.h"
+#include "CurveEditorMakeHoldFilter.h"
+#include "CurveEditorShiftKeysFilter.h"
+#include "Filters/CurveEditorEulerFilter.h"
+
 #include "Channels/MovieSceneFloatChannel.h"
-#include "Sections/MovieSceneFloatSection.h"
+#include "Editor.h"
+#include "ILevelSequenceEditorToolkit.h"
+#include "ISequencer.h"
+#include "LevelSequence.h"
+#include "MVVM/CurveEditorExtension.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
+#include "ScopedTransaction.h"
 #include "Sections/MovieSceneSlomoSection.h"
-#include "Sections/MovieSceneSubSection.h"
-#include "SequencerTools.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Tracks/MovieSceneFloatTrack.h"
-#include "Tracks/MovieSceneSubTrack.h"
+#include "UObject/Package.h"
+#include "UnrealClient.h"
 
-
-#include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformApplicationMisc.h"
 
-#include "ISequencerModule.h"
-#include "Editor/EditorEngine.h"
-#include "Framework/Commands/GenericCommands.h"
-#include "LevelEditor.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/SWidget.h"
+namespace TatoolsPrivate
+{
+	/** Name returned by IAssetEditorInstance::GetEditorName() for the Level Sequence editor toolkit. */
+	static const FName LevelSequenceEditorName(TEXT("LevelSequenceEditor"));
 
-#include "UnrealClient.h"
-#include "Engine/Texture2D.h"
-#include "ImageUtils.h"
-#include "Slate/SceneViewport.h"
-#include "Editor/UnrealEd/Public/Editor.h"
-#include "Editor/UnrealEd/Public/EditorViewportClient.h"
-#include <CurveEditorShiftKeysFilter.h>
+	/**
+	 * Calls Func for the Sequencer of every Level Sequence that is currently open in an editor.
+	 * Only looks at assets that are already open, so it never loads assets from disk.
+	 */
+	static void ForEachOpenLevelSequencer(TFunctionRef<void(const TSharedRef<ISequencer>&)> Func)
+	{
+		if (!GEditor)
+		{
+			return;
+		}
 
-#include "Widgets/Layout/SScrollBar.h"
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (!AssetEditorSubsystem)
+		{
+			return;
+		}
+
+		for (UObject* EditedAsset : AssetEditorSubsystem->GetAllEditedAssets())
+		{
+			ULevelSequence* LevelSeq = Cast<ULevelSequence>(EditedAsset);
+			if (!LevelSeq)
+			{
+				continue;
+			}
+
+			IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSeq, false);
+			if (!AssetEditor || AssetEditor->GetEditorName() != LevelSequenceEditorName)
+			{
+				continue;
+			}
+
+			ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
+			TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer();
+			if (Sequencer.IsValid())
+			{
+				Func(Sequencer.ToSharedRef());
+			}
+		}
+	}
+
+	/** Returns the curve editor hosted by a Sequencer, or null if it has none. */
+	static TSharedPtr<FCurveEditor> GetSequencerCurveEditor(const TSharedRef<ISequencer>& Sequencer)
+	{
+		const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
+		if (!SequencerViewModel.IsValid())
+		{
+			return nullptr;
+		}
+
+		const UE::Sequencer::FCurveEditorExtension* CurveEditorExtension = SequencerViewModel->CastDynamic<UE::Sequencer::FCurveEditorExtension>();
+		if (!CurveEditorExtension)
+		{
+			UE_LOG(LogTatools, Warning, TEXT("Sequencer has no curve editor extension; skipping filter."));
+			return nullptr;
+		}
+
+		return CurveEditorExtension->GetCurveEditor();
+	}
+
+	/** Applies Filter to the selected keys in the curve editor of every open Level Sequence. */
+	static void ExecuteFilter(UCurveEditorFilterBase* Filter)
+	{
+		if (!Filter)
+		{
+			return;
+		}
+
+		ForEachOpenLevelSequencer([Filter](const TSharedRef<ISequencer>& Sequencer)
+		{
+			TSharedPtr<FCurveEditor> CurveEditor = GetSequencerCurveEditor(Sequencer);
+			if (!CurveEditor.IsValid())
+			{
+				return;
+			}
+
+			// Copy: applying the filter can change the selection we would otherwise be iterating.
+			const TMap<FCurveModelID, FKeyHandleSet> SelectedKeys = CurveEditor->GetSelection().GetAll();
+
+			FText TransactionText = FText::Format(NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"), CurveEditor->GetSelection().Count());
+			FScopedTransaction Transaction(TransactionText);
+
+			Filter->InitializeFilter(CurveEditor.ToSharedRef());
+
+			TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
+			Filter->ApplyFilter(CurveEditor.ToSharedRef(), SelectedKeys, OutKeysToSelect);
+
+			// Clear their selection and then set it to the keys the filter thinks you should have selected.
+			CurveEditor->GetSelection().Clear();
+
+			for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
+			{
+				CurveEditor->GetSelection().Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
+			}
+		});
+	}
+
+	/**
+	 * Creates a throwaway filter instance. Settings passed from the picker go on this
+	 * instance rather than the class default object, so the defaults shown in the
+	 * Curve Editor's filter panel are left alone.
+	 */
+	template<typename FilterType>
+	static FilterType* NewTransientFilter()
+	{
+		return NewObject<FilterType>(GetTransientPackage(), NAME_None, RF_Transient);
+	}
+}
 
 UThreepeatAnimToolsBPLibrary::UThreepeatAnimToolsBPLibrary(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
@@ -112,39 +204,28 @@ FString UThreepeatAnimToolsBPLibrary::ThreepeatAnimToolsClipboardThing(float Par
 }*/
 
 
-void GetTimeDilationFloatChannels(ISequencer* Sequencer, TArray<TSharedPtr<FMovieSceneFloatChannel>>& OutChannels)
+static void GetTimeDilationFloatChannels(ISequencer& Sequencer, TArray<FMovieSceneFloatChannel*>& OutChannels)
 {
-	if (!Sequencer)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid ISequencer instance"));
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieSceneSequence* FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!MovieScene)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid MovieScene"));
+		UE_LOG(LogTatools, Warning, TEXT("Invalid MovieScene"));
 		return;
 	}
 
 	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Found track: %s"), *(Track->GetDisplayName().ToString()));
+		UE_LOG(LogTatools, Verbose, TEXT("Found track: %s"), *(Track->GetDisplayName().ToString()));
 		// Check if the track is a UMovieSceneFloatTrack and potentially represents time dilation
 		if (UMovieSceneFloatTrack* FloatTrack = Cast<UMovieSceneFloatTrack>(Track))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Found float track: %s"), *(FloatTrack->GetDisplayName().ToString()));
 			for (UMovieSceneSection* Section : FloatTrack->GetAllSections())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Ding: %s"), *(Section->GetClass()->GetDisplayNameText().ToString()));
-				
-				UMovieSceneSlomoSection* FloatSection = Cast<UMovieSceneSlomoSection>(Section);
-				if (Section && FloatSection)
+				if (UMovieSceneSlomoSection* SlomoSection = Cast<UMovieSceneSlomoSection>(Section))
 				{
-					
-						// Wrap the FRichCurve in a FCurveModel
-						//TSharedPtr<FCurveModel> CurveModel = MakeShared<FMovieSceneFloatCurveModel>(*Curve, *Section);
-					OutChannels.Add(MakeShared<FMovieSceneFloatChannel>(FloatSection->FloatCurve));
+					// Point at the section's own channel (not a copy) so edits would land on the asset.
+					OutChannels.Add(&SlomoSection->FloatCurve);
 				}
 			}
 		}
@@ -154,104 +235,23 @@ void GetTimeDilationFloatChannels(ISequencer* Sequencer, TArray<TSharedPtr<FMovi
 	}
 }
 
-float UThreepeatAnimToolsBPLibrary::ApplyTimeDilationToSelection() 
+float UThreepeatAnimToolsBPLibrary::ApplyTimeDilationToSelection()
 {
-	UE_LOG(LogTemp, Warning, TEXT("ApplyTimeDilationToSelection Called!"));
+	UE_LOG(LogTatools, Verbose, TEXT("ApplyTimeDilationToSelection Called!"));
 
-	// Get a list of ULevelSequence
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	TArray<FAssetData> LevelSequenceAssetList;
-
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-
-	AssetRegistry.GetAssetsByClass(FTopLevelAssetPath(ULevelSequence::StaticClass()->GetPathName()), LevelSequenceAssetList); //GetFName()), LevelSequenceAssetList);
-	for (FAssetData LevelSequenceAsset : LevelSequenceAssetList)
+	TatoolsPrivate::ForEachOpenLevelSequencer([](const TSharedRef<ISequencer>& Sequencer)
 	{
-		// Get LevelSequenceEditor
-		ULevelSequence* LevelSeq = Cast<ULevelSequence>(LevelSequenceAsset.GetAsset());
-
-		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSeq, false);
-		if (AssetEditor)
-		{
-			ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
-			TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer();
-
-			if (Sequencer.IsValid())
-			{
-				TArray<TSharedPtr<FMovieSceneFloatChannel>> OutChannels;
-				GetTimeDilationFloatChannels(Sequencer.Get(), OutChannels);
-				UE_LOG(LogTemp, Warning, TEXT("Found %d dilation channels"), OutChannels.Num());
-			}
-		}
-	}
+		TArray<FMovieSceneFloatChannel*> Channels;
+		GetTimeDilationFloatChannels(*Sequencer, Channels);
+		UE_LOG(LogTatools, Verbose, TEXT("Found %d dilation channels"), Channels.Num());
+	});
 
 	return -1;
 }
 
-void ExecuteFilter(UCurveEditorFilterBase* filter)
-{
-	//UE_LOG(LogTemp, Warning, TEXT("Sample Function Called!"));
-
-	// Get a list of ULevelSequence
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	TArray<FAssetData> LevelSequenceAssetList;
-
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-
-
-	AssetRegistry.GetAssetsByClass(FTopLevelAssetPath(ULevelSequence::StaticClass()->GetPathName()), LevelSequenceAssetList); //GetFName()), LevelSequenceAssetList);
-	for (FAssetData LevelSequenceAsset : LevelSequenceAssetList)
-	{
-		// Get LevelSequenceEditor
-		ULevelSequence* LevelSeq = Cast<ULevelSequence>(LevelSequenceAsset.GetAsset());
-
-		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSeq, false);
-		if (AssetEditor)
-		{
-			ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
-			TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer();
-
-			if (Sequencer.IsValid())
-			{
-				// Now you have the ISequencer instance, and you can manipulate it as needed
-				const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel(); //Sequencer.Pin()->GetViewModel();
-				const UE::Sequencer::FCurveEditorExtension* CurveEditorExtension = SequencerViewModel->CastDynamic<UE::Sequencer::FCurveEditorExtension>();
-				check(CurveEditorExtension);
-				TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor();
-				//UE_LOG(LogTemp, Warning, TEXT("Actually got a curve editor!"));
-
-				//CurveEditor->TranslateSelectedKeysRight();
-				const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
-
-				FText TransactionText = FText::Format(NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"), CurveEditor->GetSelection().Count());
-				FScopedTransaction Transaction(TransactionText);
-
-
-				filter->InitializeFilter(CurveEditor->AsShared());
-
-				//UCurveEditorFilterBase* Filter = Cast<UCurveEditorFilterBase>();
-				TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
-				filter->ApplyFilter(CurveEditor.ToSharedRef(), SelectedKeys, OutKeysToSelect);
-
-				// Clear their selection and then set it to the keys the filter thinks you should have selected.
-				CurveEditor->GetSelection().Clear();
-
-				for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
-				{
-					CurveEditor->GetSelection().Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
-				}
-			}
-		}
-	}
-}
-
-
 float UThreepeatAnimToolsBPLibrary::ThreepeatExecuteEulerFilter()
 {
-	UCurveEditorEulerFilter* CurveFilter = UCurveEditorEulerFilter::StaticClass()->GetDefaultObject< UCurveEditorEulerFilter>();
-	ExecuteFilter(CurveFilter);
+	TatoolsPrivate::ExecuteFilter(TatoolsPrivate::NewTransientFilter<UCurveEditorEulerFilter>());
 	return -1;
 }
 
@@ -289,55 +289,35 @@ FString UThreepeatAnimToolsBPLibrary::SelectionSetToString(const TArray<FName>& 
 
 float UThreepeatAnimToolsBPLibrary::ThreepeatExecuteAlignToKeyFilter(bool bAlignToFirst)
 {
-	UCurveEditorAlignToLastKeyFilter* CurveFilter = UCurveEditorAlignToLastKeyFilter::StaticClass()->GetDefaultObject< UCurveEditorAlignToLastKeyFilter>();
+	UCurveEditorAlignToLastKeyFilter* CurveFilter = TatoolsPrivate::NewTransientFilter<UCurveEditorAlignToLastKeyFilter>();
 	CurveFilter->bAlignToFirst = bAlignToFirst;
-	ExecuteFilter(CurveFilter);
+	TatoolsPrivate::ExecuteFilter(CurveFilter);
 	return -1;
 }
 
 float UThreepeatAnimToolsBPLibrary::ThreepeatExecuteShiftKeysFilter(bool bAlignFirst)
 {
-	UCurveEditorShiftKeysFilter* CurveFilter = UCurveEditorShiftKeysFilter::StaticClass()->GetDefaultObject<UCurveEditorShiftKeysFilter>();
+	UCurveEditorShiftKeysFilter* CurveFilter = TatoolsPrivate::NewTransientFilter<UCurveEditorShiftKeysFilter>();
 	CurveFilter->bAlignFirstKeyToPlayhead = bAlignFirst;
-	ExecuteFilter(CurveFilter);
+	TatoolsPrivate::ExecuteFilter(CurveFilter);
 	return -1;
 }
 
-
 void UThreepeatAnimToolsBPLibrary::ThreepeatScrollSequencerToTopOrBottom(bool bScrollToTop)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	TArray<FAssetData> LevelSequenceAssetList;
-
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-
-
-	AssetRegistry.GetAssetsByClass(FTopLevelAssetPath(ULevelSequence::StaticClass()->GetPathName()), LevelSequenceAssetList); //GetFName()), LevelSequenceAssetList);
-	for (FAssetData LevelSequenceAsset : LevelSequenceAssetList)
+	TatoolsPrivate::ForEachOpenLevelSequencer([bScrollToTop](const TSharedRef<ISequencer>& Sequencer)
 	{
-		// Get LevelSequenceEditor
-		ULevelSequence* LevelSeq = Cast<ULevelSequence>(LevelSequenceAsset.GetAsset());
-
-		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSeq, false);
-		if (AssetEditor)
+		UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
+		UMovieScene* MovieScene = RootSequence ? RootSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
 		{
-			ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
-			TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer();
-
-			if (Sequencer.IsValid())
-			{
-				UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
-
-				UMovieScene* MovieScene = RootSequence->GetMovieScene();
-				const TArray<UMovieSceneTrack*>& MasterTracks = MovieScene->GetTracks(); // GetMasterTracks();
-
-				if (MasterTracks.Num() > 0)
-				{
-					Sequencer->SelectTrack(MasterTracks[0]);
-				}
-			}
+			return;
 		}
-	}
 
+		const TArray<UMovieSceneTrack*>& RootTracks = MovieScene->GetTracks();
+		if (RootTracks.Num() > 0)
+		{
+			Sequencer->SelectTrack(bScrollToTop ? RootTracks[0] : RootTracks.Last());
+		}
+	});
 }

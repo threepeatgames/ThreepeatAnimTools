@@ -1,3 +1,18 @@
+# Unreal build products (packaged builds are attached to GitHub Releases instead)
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
 *.pdb
-Binaries/*
-Intermediate/*
+
+# Output of Scripts/Package.ps1
+Build/
+
+# Editor / OS clutter
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+.DS_Store
+Thumbs.db

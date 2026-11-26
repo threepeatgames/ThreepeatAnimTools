@@ -1,15 +1,30 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "CurveEditorMakeHoldFilter.h"
+#include "ThreepeatAnimTools.h"
+
+#include "CurveDataAbstraction.h"
+#include "CurveEditor.h"
+#include "CurveEditorSelection.h"
+#include "CurveModel.h"
 #include "Math/UnrealMathUtility.h"
 
-void FloatSpringInterp(float& CurrentValue, float TargetValue, float& Velocity, float DeltaTime, float Stiffness, float Damping)
+namespace TatoolsMakeHold
 {
-	float Displacement = CurrentValue - TargetValue;
-	float SpringAcceleration = (-Stiffness * Displacement) - (Damping * Velocity);
+	/** One semi-implicit Euler step of a damped spring pulling CurrentValue toward TargetValue. */
+	static void SpringStep(double& CurrentValue, double TargetValue, double& Velocity, double DeltaTime, double Stiffness, double Damping)
+	{
+		const double Displacement = CurrentValue - TargetValue;
+		const double SpringAcceleration = (-Stiffness * Displacement) - (Damping * Velocity);
 
-	Velocity += SpringAcceleration * DeltaTime;
-	CurrentValue += Velocity * DeltaTime;
+		Velocity += SpringAcceleration * DeltaTime;
+		CurrentValue += Velocity * DeltaTime;
+	}
+}
+
+bool UCurveEditorMakeHoldFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
+{
+	return InCurveEditor->GetSelection().Count() > 0;
 }
 
 void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
@@ -17,21 +32,12 @@ void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCur
 	TArray<FKeyHandle> KeyHandles;
 	TArray<FKeyHandle> KeyHandlesToDelete, KeyHandlesToModify;
 	TArray<FKeyPosition> SelectedKeyPositions;
-
 	TArray<FKeyPosition> NewKeyPositions;
 
-	int totalKeys = 0;
+	const double frameInterval = InCurveEditor->InputSnapRateAttribute.Get().AsInterval();
+	const FKeyAttributes DefaultKeyAttributes = InCurveEditor->GetDefaultKeyAttribute().Get();
 
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : InKeysToOperateOn)
-	{
-		totalKeys += Pair.Value.Num();
-	}
-
-
-	UE_LOG(LogTemp, Warning, TEXT("Testing!"));
-	UE_LOG(LogTemp, Warning, TEXT("Num curves: %d, num keys total: %d"), InKeysToOperateOn.Num(), totalKeys);
-
-
+	UE_LOG(LogTatools, Verbose, TEXT("MakeHold: num curves: %d"), InKeysToOperateOn.Num());
 
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : InKeysToOperateOn)
 	{
@@ -42,37 +48,16 @@ void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCur
 			continue;
 		}
 
-		/*// then check if curve is for rotation value
-		if (!Curve->GetIntentionName().Contains("Rotation"))
-		{
-			continue;
-		}*/
-
 		KeyHandles.Reset(Pair.Value.Num());
 		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
 
 		// Get all the selected keys
 		SelectedKeyPositions.SetNum(KeyHandles.Num());
 		Curve->GetKeyPositions(KeyHandles, SelectedKeyPositions);
-		
-		float inboundVelocity = 0;
-
-		double frameInterval = InCurveEditor->InputSnapRateAttribute.Get().AsInterval();
-
-
-		/**
-			
-			Use Curve->Evaluate to sort out velocity at hold entrypoint
-
-
-		
-		 */
-
-
 
 		// Find the hull of the range of the selected keys
 		double MinKey = TNumericLimits<double>::Max(), MaxKey = TNumericLimits<double>::Lowest();
-		for (FKeyPosition Key : SelectedKeyPositions)
+		for (const FKeyPosition& Key : SelectedKeyPositions)
 		{
 			MinKey = FMath::Min(Key.InputValue, MinKey);
 			MaxKey = FMath::Max(Key.InputValue, MaxKey);
@@ -82,48 +67,81 @@ void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCur
 		KeyHandles.Reset();
 		Curve->GetKeys(MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
 
-		if (KeyHandles.Num() >= 2)
+		if (KeyHandles.Num() < 2)
 		{
-			// get the selected key positions
-			SelectedKeyPositions.SetNum(KeyHandles.Num());
-			Curve->GetKeyPositions(KeyHandles, SelectedKeyPositions);
+			continue;
+		}
 
-			float holdValue = 
-						bHoldOnLast ?
-							SelectedKeyPositions[KeyHandles.Num() - 1].OutputValue :
-							SelectedKeyPositions[0].OutputValue;
+		// get the key positions for every key in the range
+		SelectedKeyPositions.SetNum(KeyHandles.Num());
+		Curve->GetKeyPositions(KeyHandles, SelectedKeyPositions);
 
-			// reset the old calculated key positions
-			NewKeyPositions.Reset();
-			KeyHandlesToDelete.Reset();
-			KeyHandlesToModify.Reset();
-			double tmpeval;
-			Curve->Evaluate(SelectedKeyPositions[0].InputValue - bOvershootPrerollHistorySeconds, tmpeval);
-			UE_LOG(LogTemp, Warning, TEXT("curve eval %f sec back: %f"), bOvershootPrerollHistorySeconds, (float)tmpeval);
-			
-			int lastKeyNum = KeyHandles.Num() - 1;
+		const int32 lastKeyNum = KeyHandles.Num() - 1;
+		const double holdStartTime = SelectedKeyPositions[0].InputValue;
+		const double holdEndTime = SelectedKeyPositions[lastKeyNum].InputValue;
+		const double holdValue = bHoldOnLast ? SelectedKeyPositions[lastKeyNum].OutputValue : SelectedKeyPositions[0].OutputValue;
 
-			KeyHandlesToModify.Add(KeyHandles[0]);
-			KeyHandlesToModify.Add(KeyHandles[lastKeyNum]);
-			SelectedKeyPositions[0].OutputValue = holdValue;
-			SelectedKeyPositions[lastKeyNum].OutputValue = holdValue;
-			NewKeyPositions.Add(FKeyPosition(SelectedKeyPositions[0].InputValue, SelectedKeyPositions[0].OutputValue));
-			NewKeyPositions.Add(FKeyPosition(SelectedKeyPositions[lastKeyNum].InputValue, SelectedKeyPositions[lastKeyNum].OutputValue));
-
-
-			for (int32 KeyIndex = 1; KeyIndex < KeyHandles.Num() - 1; KeyIndex++)
+		// Sample the incoming velocity before any keys change.
+		double inboundVelocity = 0.0;
+		if (bOvershoot && OvershootPrerollHistorySeconds > 0.f)
+		{
+			double valueAtStart = 0.0, valueBeforeStart = 0.0;
+			if (Curve->Evaluate(holdStartTime, valueAtStart) && Curve->Evaluate(holdStartTime - OvershootPrerollHistorySeconds, valueBeforeStart))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Deleting key at %f"), SelectedKeyPositions[KeyIndex].InputValue);
-				KeyHandlesToDelete.Add(KeyHandles[KeyIndex]);
+				inboundVelocity = (valueAtStart - valueBeforeStart) / OvershootPrerollHistorySeconds;
 			}
+			UE_LOG(LogTatools, Verbose, TEXT("MakeHold: inbound velocity %f"), inboundVelocity);
+		}
 
-			Curve->Modify();
-			Curve->SetKeyPositions(KeyHandlesToModify, NewKeyPositions);
-			Curve->RemoveKeys(KeyHandlesToDelete);
-			int numFramesPastFirst = FMath::RoundToInt(((SelectedKeyPositions[lastKeyNum].InputValue - SelectedKeyPositions[0].InputValue) / 2.0)/frameInterval);
-			UE_LOG(LogTemp, Warning, TEXT("num frames past first: %d"), numFramesPastFirst);
-			Curve->AddKey(FKeyPosition(SelectedKeyPositions[0].InputValue + numFramesPastFirst * frameInterval, holdValue), InCurveEditor->GetDefaultKeyAttribute().Get());
+		// Pin the first and last keys to the hold value and delete everything in between.
+		NewKeyPositions.Reset();
+		KeyHandlesToDelete.Reset();
+		KeyHandlesToModify.Reset();
+
+		KeyHandlesToModify.Add(KeyHandles[0]);
+		KeyHandlesToModify.Add(KeyHandles[lastKeyNum]);
+		NewKeyPositions.Add(FKeyPosition(holdStartTime, holdValue));
+		NewKeyPositions.Add(FKeyPosition(holdEndTime, holdValue));
+
+		for (int32 KeyIndex = 1; KeyIndex < lastKeyNum; KeyIndex++)
+		{
+			KeyHandlesToDelete.Add(KeyHandles[KeyIndex]);
+		}
+
+		Curve->Modify();
+		Curve->SetKeyPositions(KeyHandlesToModify, NewKeyPositions);
+		Curve->RemoveKeys(KeyHandlesToDelete);
+
+		if (frameInterval <= 0.0)
+		{
+			continue;
+		}
+
+		if (bOvershoot && !FMath::IsNearlyZero(inboundVelocity))
+		{
+			// Bake one key per frame between the ends, springing from the hold value with the inbound velocity.
+			constexpr int32 SubStepsPerFrame = 8;
+			const double subStep = frameInterval / SubStepsPerFrame;
+			double currentValue = holdValue;
+			double velocity = inboundVelocity;
+
+			for (double keyTime = holdStartTime + frameInterval; keyTime < holdEndTime - (frameInterval * 0.5); keyTime += frameInterval)
+			{
+				for (int32 Step = 0; Step < SubStepsPerFrame; ++Step)
+				{
+					TatoolsMakeHold::SpringStep(currentValue, holdValue, velocity, subStep, OvershootSpringConstant, OvershootDamping);
+				}
+				Curve->AddKey(FKeyPosition(keyTime, currentValue), DefaultKeyAttributes);
+			}
+		}
+		else
+		{
+			// Plain hold: one extra key in the middle so the hold stays flat regardless of tangents.
+			const int32 numFramesPastFirst = FMath::RoundToInt(((holdEndTime - holdStartTime) / 2.0) / frameInterval);
+			if (numFramesPastFirst > 0)
+			{
+				Curve->AddKey(FKeyPosition(holdStartTime + numFramesPastFirst * frameInterval, holdValue), DefaultKeyAttributes);
+			}
 		}
 	}
-	//OutKeysToSelect = InKeysToOperateOn;
 }
