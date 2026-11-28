@@ -30,7 +30,7 @@
 .EXAMPLE
     .\Scripts\Package.ps1 -EngineVersion 5.8
 .EXAMPLE
-    foreach ($e in '5.7','5.8') { .\Scripts\Package.ps1 -EngineVersion $e }
+    foreach ($e in '5.6','5.7','5.8') { .\Scripts\Package.ps1 -EngineVersion $e }
 #>
 [CmdletBinding()]
 param(

@@ -55,7 +55,7 @@ publisher portal, selecting the matching engine version.
 ### Building by hand, without GitHub Actions
 
 ```powershell
-foreach ($e in '5.7','5.8') { .\Scripts\Package.ps1 -EngineVersion $e }
+foreach ($e in '5.6','5.7','5.8') { .\Scripts\Package.ps1 -EngineVersion $e }
 ```
 
 Zips appear in `Build\`. Add `-StrictIncludes` to also catch missing `#include`s (slower).
