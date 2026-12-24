@@ -5,6 +5,15 @@ This repository contains Unreal 5.6+ curve editor filters and a heavily-modified
 <!--![Picker full view](tatools_fullview.jpg "TATools Full View")-->
 <img src="tatools_fullview.jpg" width=400 />
 
+## What's in it
+
+Open everything from **Tools > Tatools** in the level editor.
+
+- **Preset Picker**: a control picker with a preset for each kind of character. See [Docs/Presets.md](Docs/Presets.md).
+- **Seamless loops and mocap clean-up**: see [Docs/LoopsAndMocap.md](Docs/LoopsAndMocap.md).
+- **Classic Picker**: the original picker for MetaHuman and Mannequin rigs.
+- **Curve Editor filters**: Make Hold, Align to First/Last Key, Shift Keys to Playhead.
+
 ## Announcement/Walkthrough Video (click image to go to youtube video): 
 
 [![Tatools Youtube Announcement and Tutorial](https://img.youtube.com/vi/xQKvecYSuEE/0.jpg)](https://www.youtube.com/watch?v=xQKvecYSuEE)

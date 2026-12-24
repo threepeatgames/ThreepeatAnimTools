@@ -1,0 +1,2268 @@
+{
+	"tatoolsPresetVersion": 1,
+	"preset": {
+		"name": "UE5 Mannequin and MetaHuman",
+		"controlRigs": [
+			"/ThreepeatAnimTools/Rigs/CR_UE5MannyTatoolsRig.CR_UE5MannyTatoolsRig_C",
+			"/ThreepeatAnimTools/Rigs/CR_UEFNMannyTatoolsRig.CR_UEFNMannyTatoolsRig_C"
+		],
+		"skeletons": [],
+		"bMatchByControls": true,
+		"canvasSize": {
+			"x": 967,
+			"y": 1130
+		},
+		"backgroundPosition": {
+			"x": 0,
+			"y": 0
+		},
+		"backgroundSize": {
+			"x": 967,
+			"y": 860
+		},
+		"backgroundTexture": "/ThreepeatAnimTools/Picker/PickerAssets/T_1800x1600_version2_armFK_legIK_v2.T_1800x1600_version2_armFK_legIK_v2",
+		"backgroundPng": "",
+		"buttons": [
+			{
+				"label": "",
+				"controls": [
+					"head_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 156
+				},
+				"size": {
+					"x": 30,
+					"y": 30
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"neck_02_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 212
+				},
+				"size": {
+					"x": 52,
+					"y": 13
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"neck_01_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 234
+				},
+				"size": {
+					"x": 54,
+					"y": 13
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"spine_03_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 258
+				},
+				"size": {
+					"x": 106,
+					"y": 16
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"spine_02_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 285
+				},
+				"size": {
+					"x": 106,
+					"y": 16
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"spine_01_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 312
+				},
+				"size": {
+					"x": 106,
+					"y": 16
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"body_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 352
+				},
+				"size": {
+					"x": 158,
+					"y": 18
+				},
+				"color": {
+					"r": 0.55,
+					"g": 0.02,
+					"b": 0.02,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"hips_ctrl"
+				],
+				"position": {
+					"x": 456,
+					"y": 382
+				},
+				"size": {
+					"x": 78,
+					"y": 14
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"clavicle_r_ctrl"
+				],
+				"position": {
+					"x": 394,
+					"y": 186
+				},
+				"size": {
+					"x": 28,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"clavicle_l_ctrl"
+				],
+				"position": {
+					"x": 512,
+					"y": 186
+				},
+				"size": {
+					"x": 28,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"upperarm_r_fk_ctrl"
+				],
+				"position": {
+					"x": 388,
+					"y": 232
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"upperarm_l_fk_ctrl"
+				],
+				"position": {
+					"x": 518,
+					"y": 232
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"lowerarm_r_fk_ctrl"
+				],
+				"position": {
+					"x": 343,
+					"y": 281
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"lowerarm_l_fk_ctrl"
+				],
+				"position": {
+					"x": 563,
+					"y": 281
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"hand_r_fk_ctrl"
+				],
+				"position": {
+					"x": 289,
+					"y": 338
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"hand_l_fk_ctrl"
+				],
+				"position": {
+					"x": 617,
+					"y": 338
+				},
+				"size": {
+					"x": 34,
+					"y": 22
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"arm_r_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 293,
+					"y": 251
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"arm_l_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 613,
+					"y": 251
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"hand_r_ik_ctrl"
+				],
+				"position": {
+					"x": 257,
+					"y": 317
+				},
+				"size": {
+					"x": 38,
+					"y": 22
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"hand_l_ik_ctrl"
+				],
+				"position": {
+					"x": 649,
+					"y": 317
+				},
+				"size": {
+					"x": 38,
+					"y": 22
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thigh_r_fk_ctrl"
+				],
+				"position": {
+					"x": 421,
+					"y": 432
+				},
+				"size": {
+					"x": 16,
+					"y": 62
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thigh_l_fk_ctrl"
+				],
+				"position": {
+					"x": 493,
+					"y": 432
+				},
+				"size": {
+					"x": 16,
+					"y": 62
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"calf_r_fk_ctrl"
+				],
+				"position": {
+					"x": 415,
+					"y": 553
+				},
+				"size": {
+					"x": 16,
+					"y": 62
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"calf_l_fk_ctrl"
+				],
+				"position": {
+					"x": 503,
+					"y": 553
+				},
+				"size": {
+					"x": 16,
+					"y": 62
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"leg_r_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 372,
+					"y": 490
+				},
+				"size": {
+					"x": 28,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"leg_l_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 546,
+					"y": 490
+				},
+				"size": {
+					"x": 28,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"foot_r_fk_ctrl"
+				],
+				"position": {
+					"x": 411,
+					"y": 604
+				},
+				"size": {
+					"x": 44,
+					"y": 14
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"foot_l_fk_ctrl"
+				],
+				"position": {
+					"x": 509,
+					"y": 604
+				},
+				"size": {
+					"x": 44,
+					"y": 14
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"foot_r_ik_ctrl"
+				],
+				"position": {
+					"x": 357,
+					"y": 604
+				},
+				"size": {
+					"x": 42,
+					"y": 14
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"foot_l_ik_ctrl"
+				],
+				"position": {
+					"x": 563,
+					"y": 604
+				},
+				"size": {
+					"x": 42,
+					"y": 14
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ball_r_fk_ctrl"
+				],
+				"position": {
+					"x": 412,
+					"y": 642
+				},
+				"size": {
+					"x": 28,
+					"y": 26
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ball_l_fk_ctrl"
+				],
+				"position": {
+					"x": 511.0,
+					"y": 642
+				},
+				"size": {
+					"x": 28,
+					"y": 26
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ball_r_ik_ctrl"
+				],
+				"position": {
+					"x": 380,
+					"y": 642
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ball_l_ik_ctrl"
+				],
+				"position": {
+					"x": 543.0,
+					"y": 642
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.45,
+					"g": 0.28,
+					"b": 0,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "Root",
+				"controls": [
+					"root_ctrl"
+				],
+				"position": {
+					"x": 461,
+					"y": 665
+				},
+				"size": {
+					"x": 54,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "Offset",
+				"controls": [
+					"body_offset_ctrl"
+				],
+				"position": {
+					"x": 461,
+					"y": 697
+				},
+				"size": {
+					"x": 80,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "Global",
+				"controls": [
+					"global_ctrl"
+				],
+				"position": {
+					"x": 461,
+					"y": 730
+				},
+				"size": {
+					"x": 80,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"head_ctrl",
+					"neck_01_ctrl",
+					"neck_02_ctrl",
+					"spine_01_ctrl",
+					"spine_02_ctrl",
+					"spine_03_ctrl",
+					"body_ctrl",
+					"hips_ctrl"
+				],
+				"position": {
+					"x": 453,
+					"y": 97
+				},
+				"size": {
+					"x": 21,
+					"y": 21
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"clavicle_r_ctrl",
+					"upperarm_r_fk_ctrl",
+					"lowerarm_r_fk_ctrl",
+					"hand_r_fk_ctrl",
+					"hand_r_ik_ctrl",
+					"arm_r_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 345,
+					"y": 205
+				},
+				"size": {
+					"x": 21,
+					"y": 21
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"clavicle_l_ctrl",
+					"upperarm_l_fk_ctrl",
+					"lowerarm_l_fk_ctrl",
+					"hand_l_fk_ctrl",
+					"hand_l_ik_ctrl",
+					"arm_l_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 562,
+					"y": 205
+				},
+				"size": {
+					"x": 21,
+					"y": 21
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thigh_r_fk_ctrl",
+					"calf_r_fk_ctrl",
+					"foot_r_fk_ctrl",
+					"ball_r_fk_ctrl",
+					"foot_r_ik_ctrl",
+					"ball_r_ik_ctrl",
+					"leg_r_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 377,
+					"y": 411
+				},
+				"size": {
+					"x": 21,
+					"y": 21
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thigh_l_fk_ctrl",
+					"calf_l_fk_ctrl",
+					"foot_l_fk_ctrl",
+					"ball_l_fk_ctrl",
+					"foot_l_ik_ctrl",
+					"ball_l_ik_ctrl",
+					"leg_l_pv_ik_ctrl"
+				],
+				"position": {
+					"x": 538,
+					"y": 411
+				},
+				"size": {
+					"x": 21,
+					"y": 21
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_r_ctrl"
+				],
+				"position": {
+					"x": 347,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_02_r_ctrl"
+				],
+				"position": {
+					"x": 358,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_03_r_ctrl"
+				],
+				"position": {
+					"x": 369,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_r_ctrl",
+					"thumb_02_r_ctrl",
+					"thumb_03_r_ctrl"
+				],
+				"position": {
+					"x": 347,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_01_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_02_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_03_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_r_ctrl",
+					"index_01_r_ctrl",
+					"index_02_r_ctrl",
+					"index_03_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_metacarpal_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_01_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_02_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_03_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_metacarpal_r_ctrl",
+					"middle_01_r_ctrl",
+					"middle_02_r_ctrl",
+					"middle_03_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_metacarpal_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_01_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_02_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_03_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_metacarpal_r_ctrl",
+					"ring_01_r_ctrl",
+					"ring_02_r_ctrl",
+					"ring_03_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_metacarpal_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_01_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_02_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_03_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_metacarpal_r_ctrl",
+					"pinky_01_r_ctrl",
+					"pinky_02_r_ctrl",
+					"pinky_03_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_r_ctrl",
+					"middle_metacarpal_r_ctrl",
+					"ring_metacarpal_r_ctrl",
+					"pinky_metacarpal_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 946.0
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_r_ctrl",
+					"index_01_r_ctrl",
+					"middle_01_r_ctrl",
+					"ring_01_r_ctrl",
+					"pinky_01_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 978.7
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_02_r_ctrl",
+					"index_02_r_ctrl",
+					"middle_02_r_ctrl",
+					"ring_02_r_ctrl",
+					"pinky_02_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_03_r_ctrl",
+					"index_03_r_ctrl",
+					"middle_03_r_ctrl",
+					"ring_03_r_ctrl",
+					"pinky_03_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "Right Hand",
+				"controls": [
+					"thumb_01_r_ctrl",
+					"thumb_02_r_ctrl",
+					"thumb_03_r_ctrl",
+					"index_metacarpal_r_ctrl",
+					"index_01_r_ctrl",
+					"index_02_r_ctrl",
+					"index_03_r_ctrl",
+					"middle_metacarpal_r_ctrl",
+					"middle_01_r_ctrl",
+					"middle_02_r_ctrl",
+					"middle_03_r_ctrl",
+					"ring_metacarpal_r_ctrl",
+					"ring_01_r_ctrl",
+					"ring_02_r_ctrl",
+					"ring_03_r_ctrl",
+					"pinky_metacarpal_r_ctrl",
+					"pinky_01_r_ctrl",
+					"pinky_02_r_ctrl",
+					"pinky_03_r_ctrl"
+				],
+				"position": {
+					"x": 271,
+					"y": 1091
+				},
+				"size": {
+					"x": 135,
+					"y": 32
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_l_ctrl"
+				],
+				"position": {
+					"x": 467,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_02_l_ctrl"
+				],
+				"position": {
+					"x": 456,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_03_l_ctrl"
+				],
+				"position": {
+					"x": 445,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_l_ctrl",
+					"thumb_02_l_ctrl",
+					"thumb_03_l_ctrl"
+				],
+				"position": {
+					"x": 467,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_01_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_02_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_03_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_l_ctrl",
+					"index_01_l_ctrl",
+					"index_02_l_ctrl",
+					"index_03_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_metacarpal_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_01_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_02_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_03_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"middle_metacarpal_l_ctrl",
+					"middle_01_l_ctrl",
+					"middle_02_l_ctrl",
+					"middle_03_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_metacarpal_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_01_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_02_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_03_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"ring_metacarpal_l_ctrl",
+					"ring_01_l_ctrl",
+					"ring_02_l_ctrl",
+					"ring_03_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_metacarpal_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 946.0
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_01_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 978.7
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_02_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_03_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"pinky_metacarpal_l_ctrl",
+					"pinky_01_l_ctrl",
+					"pinky_02_l_ctrl",
+					"pinky_03_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"index_metacarpal_l_ctrl",
+					"middle_metacarpal_l_ctrl",
+					"ring_metacarpal_l_ctrl",
+					"pinky_metacarpal_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 946.0
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_01_l_ctrl",
+					"index_01_l_ctrl",
+					"middle_01_l_ctrl",
+					"ring_01_l_ctrl",
+					"pinky_01_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 978.7
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_02_l_ctrl",
+					"index_02_l_ctrl",
+					"middle_02_l_ctrl",
+					"ring_02_l_ctrl",
+					"pinky_02_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 1011.4
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"controls": [
+					"thumb_03_l_ctrl",
+					"index_03_l_ctrl",
+					"middle_03_l_ctrl",
+					"ring_03_l_ctrl",
+					"pinky_03_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 1044.1
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "Left Hand",
+				"controls": [
+					"thumb_01_l_ctrl",
+					"thumb_02_l_ctrl",
+					"thumb_03_l_ctrl",
+					"index_metacarpal_l_ctrl",
+					"index_01_l_ctrl",
+					"index_02_l_ctrl",
+					"index_03_l_ctrl",
+					"middle_metacarpal_l_ctrl",
+					"middle_01_l_ctrl",
+					"middle_02_l_ctrl",
+					"middle_03_l_ctrl",
+					"ring_metacarpal_l_ctrl",
+					"ring_01_l_ctrl",
+					"ring_02_l_ctrl",
+					"ring_03_l_ctrl",
+					"pinky_metacarpal_l_ctrl",
+					"pinky_01_l_ctrl",
+					"pinky_02_l_ctrl",
+					"pinky_03_l_ctrl"
+				],
+				"position": {
+					"x": 542,
+					"y": 1091
+				},
+				"size": {
+					"x": 135,
+					"y": 32
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			}
+		],
+		"selectionSets": [
+			{
+				"name": "Arms FK",
+				"controls": [
+					"clavicle_l_ctrl",
+					"upperarm_l_fk_ctrl",
+					"lowerarm_l_fk_ctrl",
+					"hand_l_fk_ctrl",
+					"clavicle_r_ctrl",
+					"upperarm_r_fk_ctrl",
+					"lowerarm_r_fk_ctrl",
+					"hand_r_fk_ctrl"
+				],
+				"color": {
+					"r": 0.2,
+					"g": 0.12,
+					"b": 0.4,
+					"a": 1
+				}
+			},
+			{
+				"name": "Spine",
+				"controls": [
+					"neck_01_ctrl",
+					"neck_02_ctrl",
+					"spine_01_ctrl",
+					"spine_02_ctrl",
+					"spine_03_ctrl"
+				],
+				"color": {
+					"r": 0.45,
+					"g": 0.12,
+					"b": 0.14,
+					"a": 1
+				}
+			},
+			{
+				"name": "IK hands + feet",
+				"controls": [
+					"hand_l_ik_ctrl",
+					"hand_r_ik_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl"
+				],
+				"color": {
+					"r": 0.1,
+					"g": 0.2,
+					"b": 0.4,
+					"a": 1
+				}
+			},
+			{
+				"name": "Body + IK",
+				"controls": [
+					"body_ctrl",
+					"hand_l_ik_ctrl",
+					"hand_r_ik_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl"
+				],
+				"color": {
+					"r": 0.35,
+					"g": 0.25,
+					"b": 0,
+					"a": 1
+				}
+			},
+			{
+				"name": "Fingers",
+				"controls": [
+					"thumb_01_l_ctrl",
+					"thumb_02_l_ctrl",
+					"thumb_03_l_ctrl",
+					"index_metacarpal_l_ctrl",
+					"index_01_l_ctrl",
+					"index_02_l_ctrl",
+					"index_03_l_ctrl",
+					"middle_metacarpal_l_ctrl",
+					"middle_01_l_ctrl",
+					"middle_02_l_ctrl",
+					"middle_03_l_ctrl",
+					"ring_metacarpal_l_ctrl",
+					"ring_01_l_ctrl",
+					"ring_02_l_ctrl",
+					"ring_03_l_ctrl",
+					"pinky_metacarpal_l_ctrl",
+					"pinky_01_l_ctrl",
+					"pinky_02_l_ctrl",
+					"pinky_03_l_ctrl",
+					"thumb_01_r_ctrl",
+					"thumb_02_r_ctrl",
+					"thumb_03_r_ctrl",
+					"index_metacarpal_r_ctrl",
+					"index_01_r_ctrl",
+					"index_02_r_ctrl",
+					"index_03_r_ctrl",
+					"middle_metacarpal_r_ctrl",
+					"middle_01_r_ctrl",
+					"middle_02_r_ctrl",
+					"middle_03_r_ctrl",
+					"ring_metacarpal_r_ctrl",
+					"ring_01_r_ctrl",
+					"ring_02_r_ctrl",
+					"ring_03_r_ctrl",
+					"pinky_metacarpal_r_ctrl",
+					"pinky_01_r_ctrl",
+					"pinky_02_r_ctrl",
+					"pinky_03_r_ctrl"
+				],
+				"color": {
+					"r": 0.05,
+					"g": 0.3,
+					"b": 0.5,
+					"a": 1
+				}
+			}
+		]
+	}
+}

@@ -1,0 +1,116 @@
+// Copyright Threepeat LLC, 2024. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPtr.h"
+
+#include "TatoolsLoopLibrary.generated.h"
+
+class UAnimSequence;
+class UIKRetargeter;
+
+/** Which part of the loop may change to close the seam. */
+UENUM(BlueprintType)
+enum class ETatoolsLoopBlend : uint8
+{
+	/** The last frames bend into the first pose. The start stays as animated. */
+	End,
+	/** The first frames start from the last pose. The end stays as animated. */
+	Start,
+	/** Both sides meet halfway. Each changes half as much. */
+	Both
+};
+
+/** What to do with the distance the character covers during one cycle. */
+UENUM(BlueprintType)
+enum class ETatoolsTravel : uint8
+{
+	/** Keep it: each cycle carries on from where the last one ended (root motion). */
+	Keep,
+	/** Take it out evenly, so the character stays on the spot. */
+	InPlace
+};
+
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsLoopSettings
+{
+	GENERATED_BODY()
+
+	/** Length of the inertialized blend. Short is snappier, long is smoother but changes more of the motion. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop", meta = (ClampMin = "0.0", Units = "s"))
+	float BlendSeconds = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop")
+	ETatoolsLoopBlend Blend = ETatoolsLoopBlend::End;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop")
+	ETatoolsTravel Travel = ETatoolsTravel::Keep;
+
+	/** Anim Sequences only: find the frames that match best and trim the clip to them first. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop")
+	bool bFindBestRange = false;
+
+	/** Shortest loop that Find Best Range may pick. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop", meta = (EditCondition = "bFindBestRange", ClampMin = "0.1", Units = "s"))
+	float MinLoopSeconds = 0.5f;
+
+	/**
+	 * Bones and controls that can carry the character through the scene, most important first. The first one that
+	 * moves more than 10 units sets the distance per cycle. The travel setting applies to X and Y only.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Loop")
+	TArray<FName> TravelNames = {
+		TEXT("root"), TEXT("pelvis"), TEXT("hips"),
+		TEXT("root_ctrl"), TEXT("global_ctrl"), TEXT("body_ctrl"), TEXT("body_offset_ctrl"),
+		TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("hand_l_ik_ctrl"), TEXT("hand_r_ik_ctrl"),
+		TEXT("leg_l_pv_ik_ctrl"), TEXT("leg_r_pv_ik_ctrl"), TEXT("arm_l_pv_ik_ctrl"), TEXT("arm_r_pv_ik_ctrl"),
+		TEXT("ik_foot_root"), TEXT("ik_hand_root") };
+};
+
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsInsertSettings
+{
+	GENERATED_BODY()
+
+	/** Blend in from the keys already on the rig, and back out to them after the clip. 0 cuts straight in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert", meta = (ClampMin = "0.0", Units = "s"))
+	float BlendSeconds = 0.25f;
+
+	/** Leave out keys that are not needed. Mocap has one key per frame, which is hard to edit by hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
+	bool bReduceKeys = true;
+
+	/** How far the reduced curves may stray from the clip. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert", meta = (EditCondition = "bReduceKeys", ClampMin = "0.0001"))
+	float KeyTolerance = 0.01f;
+
+	/** Needed only when the clip is for a different skeleton than the character. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
+	TSoftObjectPtr<UIKRetargeter> Retargeter;
+};
+
+/** Seamless loops and mocap clean-up. Every function reports what it did, or why it could not, in OutMessage. */
+UCLASS()
+class THREEPEATANIMTOOLS_API UTatoolsLoopLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/** Makes a looping copy of an Anim Sequence next to the original. The original is not changed. */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Loop")
+	static UAnimSequence* MakeLoopingAnimSequence(UAnimSequence* Source, const FTatoolsLoopSettings& Settings, FString& OutMessage);
+
+	/**
+	 * Makes the keys of the current Control Rig loop over the Sequencer selection range, or the playback range
+	 * when there is no selection range. With controls selected, only those change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Loop")
+	static bool MakeSequencerLoop(const FTatoolsLoopSettings& Settings, FString& OutMessage);
+
+	/** Bakes an Anim Sequence, such as a markerless mocap take, onto the current Control Rig at the playhead. */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Insert")
+	static bool InsertAnimation(UAnimSequence* Clip, const FTatoolsInsertSettings& Settings, FString& OutMessage);
+};

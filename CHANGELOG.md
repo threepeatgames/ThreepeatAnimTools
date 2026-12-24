@@ -6,6 +6,18 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 ## [2.1.0] - Unreleased
 
 ### Added
+- **Tatools Preset Picker** (Tools > Tatools): a new picker with one preset per kind of character.
+  - Edit layout mode: move, add, recolor and delete buttons and selection sets, with undo.
+  - *New from this rig* photographs the character with its skeleton and places a button for every control, so rigs with their own control names work too.
+  - Backgrounds can be a photo of the character (front, back or side), the level viewport, or a picture file.
+  - Import and export presets as one `.tatools.json` file with the background included. Project presets are saved in `Config/Tatools/Presets`.
+  - Load presets from Data Tables and save them to one. Tables made for the classic picker bring their selection sets along.
+  - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
+  - Drag to select several buttons. Shift adds and Ctrl removes.
+- **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
+- **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. Clips for another skeleton go through an IK Retargeter.
+- Both pickers can be opened from the Tools menu.
+- Preset, loop and insert functions are available to Blueprints and Python.
 - One release now covers every supported engine (see `Scripts/engines.json`), built automatically when a `v*` tag is pushed.
 - Make Hold: the overshoot option now works. It springs past the held value using the curve's incoming velocity, then settles (experimental).
 - `LogTatools` log category. Run `Log LogTatools Verbose` in the console to see debug output.
@@ -18,6 +30,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - The build no longer uses the LevelSequenceEditor module's private headers, which makes new engine versions less likely to break it.
 
 ### Fixed
+- The plugin now turns on the plugins the picker depends on (Control Rig, Sequencer Scripting, Python, Editor Scripting Utilities). Without them the classic picker could fail to load.
+- Every finger control can be selected in the new picker, including `middle_01_r_ctrl` (#12). The classic picker still has that bug.
 - Picker buttons (Align to Key, Shift Keys) no longer change the default settings shown in the Curve Editor's filter panel.
 - Shift Keys to Playhead no longer crashes in curve editors without a timeline, and is greyed out there.
 - Applying a filter from the picker no longer stops the editor if the Sequencer has no curve editor.

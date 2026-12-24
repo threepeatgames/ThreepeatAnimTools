@@ -3,7 +3,7 @@
 	"Version": 20100,
 	"VersionName": "2.1.0",
 	"FriendlyName": "Threepeat Anim Tools (Tatools)",
-	"Description": "Animator tools for Sequencer: a control rig picker for MetaHuman and UE5 Mannequin rigs, plus Curve Editor filters (Make Hold, Align to First/Last Key, Shift Keys to Playhead).",
+	"Description": "Animator tools for Sequencer: control rig pickers for any character with presets you can share, seamless loops, mocap clean-up, and Curve Editor filters (Make Hold, Align to First/Last Key, Shift Keys to Playhead).",
 	"Category": "Animation",
 	"CreatedBy": "Threepeat Games",
 	"CreatedByURL": "https://www.youtube.com/@threepeatgames",
@@ -28,6 +28,26 @@
 	"Plugins": [
 		{
 			"Name": "LevelSequenceEditor",
+			"Enabled": true
+		},
+		{
+			"Name": "SequencerScripting",
+			"Enabled": true
+		},
+		{
+			"Name": "ControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "IKRig",
+			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "EditorScriptingUtilities",
 			"Enabled": true
 		},
 		{

@@ -19,3 +19,5 @@ jobs:
           python-version: '3.12'
       - name: Validate plugin descriptor, engine list, changelog and committed files
         run: python Scripts/repo_tools.py check
+      - name: Test loop math and automatic layout
+        run: g++ -std=c++17 -Wall -Wextra Tests/core_tests.cpp -o core_tests && ./core_tests

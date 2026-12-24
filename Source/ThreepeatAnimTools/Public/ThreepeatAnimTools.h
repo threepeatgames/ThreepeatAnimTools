@@ -15,4 +15,8 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+	/** Adds the Tatools section to the level editor's Tools menu. */
+	void RegisterMenus();
 };

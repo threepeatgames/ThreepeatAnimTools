@@ -1,0 +1,428 @@
+// Copyright Threepeat LLC, 2024. All Rights Reserved.
+
+#include "TatoolsRigSnapshot.h"
+#include "Core/TatoolsLayout.h"
+#include "TatoolsSequencerUtils.h"
+
+#include "AssetCompilingManager.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ControlRig.h"
+#include "Editor.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
+#include "Misc/Base64.h"
+#include "PreviewScene.h"
+#include "ReferenceSkeleton.h"
+#include "RenderingThread.h"
+#include "Rigs/RigHierarchy.h"
+#include "TextureResource.h"
+#include "UnrealClient.h"
+
+namespace TatoolsPrivate
+{
+	/** Longest side of a stored picture. Keeps preset files around a megabyte. */
+	static constexpr int32 MaxPictureSize = 1400;
+
+	static bool StorePicture(int32 Width, int32 Height, const TArray<FColor>& Pixels, FTatoolsPickerPreset& Preset)
+	{
+		TArray64<uint8> Png;
+		FImageUtils::PNGCompressImageArray(Width, Height, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), Png);
+		if (Png.Num() == 0)
+		{
+			return false;
+		}
+		Preset.BackgroundPng = FBase64::Encode(Png.GetData(), uint32(Png.Num()));
+		return true;
+	}
+
+	/** Scales a picture down if needed, stores it, and fits it into the preset's background area. */
+	static bool StoreScaledPicture(int32 Width, int32 Height, TArray<FColor> Pixels, FTatoolsPickerPreset& Preset, FString& OutError)
+	{
+		if (Width <= 0 || Height <= 0 || Pixels.Num() != Width * Height)
+		{
+			OutError = TEXT("The picture is empty.");
+			return false;
+		}
+		const double Scale = FMath::Min(1.0, double(MaxPictureSize) / FMath::Max(Width, Height));
+		if (Scale < 1.0)
+		{
+			const int32 NewWidth = FMath::Max(1, FMath::RoundToInt32(Width * Scale));
+			const int32 NewHeight = FMath::Max(1, FMath::RoundToInt32(Height * Scale));
+			TArray<FColor> Scaled;
+			Scaled.SetNumUninitialized(NewWidth * NewHeight);
+			FImageUtils::ImageResize(Width, Height, Pixels, NewWidth, NewHeight, Scaled, false);
+			Pixels = MoveTemp(Scaled);
+			Width = NewWidth;
+			Height = NewHeight;
+		}
+		for (FColor& Pixel : Pixels)
+		{
+			Pixel.A = 255;
+		}
+		if (!StorePicture(Width, Height, Pixels, Preset))
+		{
+			OutError = TEXT("The picture could not be compressed.");
+			return false;
+		}
+		// Keep the picture's shape inside the area the old background used.
+		const FVector2D Center = Preset.BackgroundPosition + Preset.BackgroundSize * 0.5;
+		const double Fit = FMath::Min(Preset.BackgroundSize.X / Width, Preset.BackgroundSize.Y / Height);
+		Preset.BackgroundSize = FVector2D(Width, Height) * Fit;
+		Preset.BackgroundPosition = Center - Preset.BackgroundSize * 0.5;
+		return true;
+	}
+
+	/** Maps the character's own space to picture pixels, seen straight on. */
+	struct FView
+	{
+		FVector Center = FVector::ZeroVector;
+		/** Direction the camera looks in. */
+		FVector Forward = FVector(0, -1, 0);
+		FVector Right = FVector(1, 0, 0);
+		double OrthoWidth = 200.0;
+		int32 Width = 0;
+		int32 Height = 0;
+
+		FVector2D Project(const FVector& Point) const
+		{
+			const FVector Delta = Point - Center;
+			const double PixelsPerUnit = Width / OrthoWidth;
+			return FVector2D(Width * 0.5 + FVector::DotProduct(Delta, Right) * PixelsPerUnit, Height * 0.5 - Delta.Z * PixelsPerUnit);
+		}
+	};
+
+	static FView MakeView(const FBox& Bounds, ESnapshotView View, int32 Width, int32 Height)
+	{
+		FView Result;
+		Result.Width = Width;
+		Result.Height = Height;
+		Result.Center = Bounds.GetCenter();
+		// Unreal characters face +Y in their own space.
+		switch (View)
+		{
+		case ESnapshotView::Front: Result.Forward = FVector(0, -1, 0); break;
+		case ESnapshotView::Back: Result.Forward = FVector(0, 1, 0); break;
+		case ESnapshotView::Left: Result.Forward = FVector(-1, 0, 0); break;
+		case ESnapshotView::Right: Result.Forward = FVector(1, 0, 0); break;
+		}
+		Result.Right = FVector::CrossProduct(FVector::UpVector, Result.Forward);
+		const FVector Size = Bounds.GetSize();
+		const double Across = FMath::Abs(FVector::DotProduct(Size, Result.Right));
+		Result.OrthoWidth = FMath::Max3(Across * 1.12, Size.Z * 1.08 * Width / Height, 1.0);
+		return Result;
+	}
+
+	static void BlendPixel(TArray<FColor>& Pixels, int32 Width, int32 Height, int32 X, int32 Y, const FLinearColor& Color, double Alpha)
+	{
+		if (X < 0 || Y < 0 || X >= Width || Y >= Height || Alpha <= 0.0)
+		{
+			return;
+		}
+		FColor& Pixel = Pixels[Y * Width + X];
+		const FColor Target = Color.ToFColor(true);
+		Pixel.R = uint8(FMath::Lerp(double(Pixel.R), double(Target.R), Alpha));
+		Pixel.G = uint8(FMath::Lerp(double(Pixel.G), double(Target.G), Alpha));
+		Pixel.B = uint8(FMath::Lerp(double(Pixel.B), double(Target.B), Alpha));
+	}
+
+	/** Anti-aliased line with round ends. A line with no length is a dot. */
+	static void DrawLine(TArray<FColor>& Pixels, int32 Width, int32 Height, const FVector2D& A, const FVector2D& B, double Radius, const FLinearColor& Color, double Opacity)
+	{
+		const int32 MinX = FMath::Max(0, FMath::FloorToInt32(FMath::Min(A.X, B.X) - Radius - 1));
+		const int32 MaxX = FMath::Min(Width - 1, FMath::CeilToInt32(FMath::Max(A.X, B.X) + Radius + 1));
+		const int32 MinY = FMath::Max(0, FMath::FloorToInt32(FMath::Min(A.Y, B.Y) - Radius - 1));
+		const int32 MaxY = FMath::Min(Height - 1, FMath::CeilToInt32(FMath::Max(A.Y, B.Y) + Radius + 1));
+		const FVector2D Along = B - A;
+		const double LengthSquared = Along.SizeSquared();
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+		{
+			for (int32 X = MinX; X <= MaxX; ++X)
+			{
+				const FVector2D Point(X + 0.5, Y + 0.5);
+				const double T = LengthSquared < 1e-6 ? 0.0 : FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / LengthSquared, 0.0, 1.0);
+				const double Distance = FVector2D::Distance(Point, A + Along * T);
+				BlendPixel(Pixels, Width, Height, X, Y, Color, Opacity * FMath::Clamp(Radius + 0.5 - Distance, 0.0, 1.0));
+			}
+		}
+	}
+
+	/** Helper bones clutter the drawing and are not something an animator thinks in. */
+	static bool IsHelperBone(const FString& Name)
+	{
+		return Name.StartsWith(TEXT("ik_")) || Name.Contains(TEXT("twist")) || Name.Contains(TEXT("correct"))
+			|| Name.Contains(TEXT("weapon")) || Name.Contains(TEXT("facial")) || Name.Contains(TEXT("_bck")) || Name.Contains(TEXT("_fwd"))
+			|| Name.Contains(TEXT("_half")) || Name.Contains(TEXT("bulge")) || Name.Contains(TEXT("slide"));
+	}
+
+	static void DrawSkeleton(TArray<FColor>& Pixels, const FView& View, const FReferenceSkeleton& Skeleton)
+	{
+		const int32 NumBones = Skeleton.GetNum();
+		TArray<FTransform> Pose;
+		TArray<int32> DrawnParent; // Nearest parent that is drawn, so skipping a helper bone leaves no gap.
+		Pose.SetNum(NumBones);
+		DrawnParent.Init(INDEX_NONE, NumBones);
+		const double Scale = View.Height / 900.0;
+
+		for (int32 Bone = 0; Bone < NumBones; ++Bone)
+		{
+			const int32 Parent = Skeleton.GetParentIndex(Bone);
+			Pose[Bone] = Parent == INDEX_NONE ? Skeleton.GetRefBonePose()[Bone] : Skeleton.GetRefBonePose()[Bone] * Pose[Parent];
+			if (Parent == INDEX_NONE)
+			{
+				continue; // The root sits on the floor. A line from it to the hips says nothing.
+			}
+			const int32 From = DrawnParent[Parent] == INDEX_NONE ? Parent : DrawnParent[Parent];
+			if (IsHelperBone(Skeleton.GetBoneName(Bone).ToString().ToLower()))
+			{
+				DrawnParent[Bone] = From;
+				continue;
+			}
+			DrawnParent[Bone] = Bone;
+			const FVector2D End = View.Project(Pose[Bone].GetLocation());
+			if (Skeleton.GetParentIndex(From) != INDEX_NONE)
+			{
+				DrawLine(Pixels, View.Width, View.Height, View.Project(Pose[From].GetLocation()), End, 1.4 * Scale, FLinearColor(0.25f, 0.75f, 1.f), 0.75);
+			}
+			DrawLine(Pixels, View.Width, View.Height, End, End, 3.0 * Scale, FLinearColor(1.f, 0.85f, 0.3f), 0.9);
+		}
+	}
+
+	static bool RenderCharacter(const FRigInfo& Rig, const FView& View, TArray<FColor>& OutPixels, FString& OutError)
+	{
+		// A private scene: nothing in the level changes, and level lighting and set dressing stay out of the picture.
+		FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false));
+
+		TInlineComponentArray<USkeletalMeshComponent*> Parts;
+		if (const AActor* Actor = Rig.GetActor())
+		{
+			Actor->GetComponents(Parts);
+		}
+		Parts.AddUnique(Rig.Mesh.Get());
+		for (const USkeletalMeshComponent* Part : Parts)
+		{
+			// Separate heads and clothes share the body's space, so all parts go at the origin.
+			if (!Part || !Part->GetSkeletalMeshAsset() || (Part != Rig.Mesh.Get() && !Part->IsVisible()))
+			{
+				continue;
+			}
+			USkeletalMeshComponent* Copy = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			Copy->SetSkeletalMesh(Part->GetSkeletalMeshAsset());
+			for (int32 Material = 0; Material < Part->GetNumMaterials(); ++Material)
+			{
+				Copy->SetMaterial(Material, Part->GetMaterial(Material));
+			}
+			Copy->SetForcedLOD(1);
+			Copy->bForceMipStreaming = true;
+			Scene.AddComponent(Copy, FTransform::Identity);
+		}
+
+		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		Target->ClearColor = FLinearColor(0.012f, 0.014f, 0.02f, 1.f);
+		Target->InitCustomFormat(View.Width, View.Height, PF_B8G8R8A8, false);
+		Target->UpdateResourceImmediate(true);
+
+		USceneCaptureComponent2D* Camera = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		Camera->bCaptureEveryFrame = false;
+		Camera->bCaptureOnMovement = false;
+		Camera->ProjectionType = ECameraProjectionMode::Orthographic;
+		Camera->OrthoWidth = float(View.OrthoWidth);
+		Camera->TextureTarget = Target;
+		Camera->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		Camera->ShowFlags.SetMotionBlur(false);
+		Camera->ShowFlags.SetFog(false);
+		Camera->ShowFlags.SetAtmosphere(false);
+		Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
+		Camera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+		Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		Camera->PostProcessBlendWeight = 1.f;
+		Scene.AddComponent(Camera, FTransform(View.Forward.Rotation(), View.Center - View.Forward * 1000.0));
+
+		// Without this the first picture of a new character comes out in the grey default material.
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		FlushRenderingCommands();
+		// The first capture asks for textures, the second one has them.
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			Scene.GetWorld()->SendAllEndOfFrameUpdates();
+			Camera->CaptureScene();
+			FlushRenderingCommands();
+		}
+
+		FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
+		const bool bRead = Resource && Resource->ReadPixels(OutPixels) && OutPixels.Num() == View.Width * View.Height;
+		if (!bRead)
+		{
+			OutError = TEXT("The picture could not be rendered.");
+		}
+		for (FColor& Pixel : OutPixels)
+		{
+			Pixel.A = 255;
+		}
+		return bRead;
+	}
+
+	static FLinearColor GetSideColor(TatoolsCore::ESide Side)
+	{
+		return Side == TatoolsCore::ESide::Left ? FLinearColor(0.03f, 0.2f, 0.75f, 0.85f)
+			: Side == TatoolsCore::ESide::Right ? FLinearColor(0.7f, 0.06f, 0.05f, 0.85f)
+			: FLinearColor(0.75f, 0.35f, 0.02f, 0.85f);
+	}
+
+	/** One button per control: finger and toe grids under the picture, everything else over the body. */
+	static void PlaceButtons(const URigHierarchy& Hierarchy, const FView& View, FTatoolsPickerPreset& Preset)
+	{
+		using namespace TatoolsCore;
+		Preset.Buttons.Reset();
+
+		TArray<FTatoolsPickerButton> BodyButtons;
+		std::vector<FLayoutBox> Boxes;
+		TMap<FString, FTatoolsPickerButton> WholeHands;
+
+		for (const FRigElementKey& Key : Hierarchy.GetAllKeys(false, ERigElementType::Control))
+		{
+			const FRigControlElement* Element = Hierarchy.Find<FRigControlElement>(Key);
+			if (!Element || Element->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
+			{
+				continue; // Channels and helper controls have no shape to click.
+			}
+			const ERigControlType Type = Element->Settings.ControlType;
+			if (Type == ERigControlType::Bool || Type == ERigControlType::Integer || Type == ERigControlType::Float || Type == ERigControlType::ScaleFloat)
+			{
+				continue;
+			}
+
+			const FControlInfo Info = ClassifyControl(TCHAR_TO_UTF8(*Key.Name.ToString()));
+			FTatoolsPickerButton Button;
+			Button.Controls.Add(Key.Name);
+			Button.Color = GetSideColor(Info.Side);
+
+			if (Info.Digit >= 0 && Info.Segment <= 3)
+			{
+				// Front view: the character's right hand is on the left of the canvas, thumbs toward the middle.
+				const bool bLeft = Info.Side == ESide::Left;
+				const double Spacing = Info.bToe ? 26.0 : 38.0;
+				const double Middle = Info.bToe ? 90.0 : 330.0;
+				const double Column = (2.0 - Info.Digit) * Spacing;
+				Button.Position.X = Preset.CanvasSize.X * 0.5 + (bLeft ? Middle - Column : -Middle + Column);
+				Button.Position.Y = 965.0 + Info.Segment * Spacing;
+				Button.Size = FVector2D(Spacing - 8.0, Spacing - 8.0);
+				Preset.Buttons.Add(Button);
+
+				const FString Group = FString(bLeft ? TEXT("Left ") : TEXT("Right ")) + (Info.bToe ? TEXT("toes") : TEXT("hand"));
+				FTatoolsPickerButton& All = WholeHands.FindOrAdd(Group);
+				All.Label = Group;
+				All.Color = GetSideColor(Info.Side);
+				All.Position = FVector2D(Preset.CanvasSize.X * 0.5 + (bLeft ? Middle : -Middle), 965.0 + 4.0 * Spacing + 8.0);
+				All.Size = FVector2D(Info.bToe ? 90.0 : 130.0, 26.0);
+				All.Controls.Add(Key.Name);
+				continue;
+			}
+
+			const FVector2D Pixel = View.Project(Hierarchy.GetInitialGlobalTransform(Key).GetLocation());
+			const FVector2D Position = Preset.BackgroundPosition + Pixel * Preset.BackgroundSize / FVector2D(View.Width, View.Height);
+			BodyButtons.Add(Button);
+			Boxes.push_back({ Position.X, Position.Y, 22.0, 22.0 });
+		}
+
+		// Controls often share a spot (IK and FK, a control and its offset). Spread them so each can be clicked.
+		Declutter(Boxes, Preset.BackgroundSize.X, Preset.BackgroundPosition.Y + Preset.BackgroundSize.Y);
+		for (int32 Index = 0; Index < BodyButtons.Num(); ++Index)
+		{
+			BodyButtons[Index].Position = FVector2D(Boxes[Index].X, Boxes[Index].Y);
+			BodyButtons[Index].Size = FVector2D(Boxes[Index].W, Boxes[Index].H);
+		}
+		Preset.Buttons.Append(BodyButtons);
+		for (const TPair<FString, FTatoolsPickerButton>& Pair : WholeHands)
+		{
+			Preset.Buttons.Add(Pair.Value);
+		}
+	}
+
+	bool TakeRigSnapshot(const FRigInfo& Rig, const FSnapshotOptions& Options, FTatoolsPickerPreset& Preset, FString& OutError)
+	{
+		const USkeletalMeshComponent* Component = Rig.Mesh.Get();
+		const USkeletalMesh* Mesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
+		const URigHierarchy* Hierarchy = Rig.Rig.IsValid() ? Rig.Rig->GetHierarchy() : nullptr;
+		if (!Mesh || !Hierarchy)
+		{
+			OutError = TEXT("Select a character that has a Control Rig in the open Level Sequence.");
+			return false;
+		}
+
+		FTatoolsPickerPreset Result = Preset;
+		Result.CanvasSize = FVector2D(1000.0, 1200.0);
+		Result.BackgroundPosition = FVector2D::ZeroVector;
+		Result.BackgroundSize = FVector2D(1000.0, 900.0);
+		if (!Options.bPlaceButtons)
+		{
+			// Keep the layout the buttons were made for.
+			Result.CanvasSize = Preset.CanvasSize;
+			Result.BackgroundPosition = Preset.BackgroundPosition;
+			Result.BackgroundSize = Preset.BackgroundSize;
+		}
+
+		const int32 Height = 1080;
+		const int32 Width = FMath::Clamp(FMath::RoundToInt32(Height * Result.BackgroundSize.X / FMath::Max(Result.BackgroundSize.Y, 1.0)), 256, 2048);
+		const FView View = MakeView(Mesh->GetBounds().GetBox(), Options.View, Width, Height);
+
+		TArray<FColor> Pixels;
+		if (!RenderCharacter(Rig, View, Pixels, OutError))
+		{
+			return false;
+		}
+		for (FColor& Pixel : Pixels)
+		{
+			// Dim the body so buttons and skeleton stand out.
+			Pixel.R = uint8(Pixel.R * 0.7f);
+			Pixel.G = uint8(Pixel.G * 0.7f);
+			Pixel.B = uint8(Pixel.B * 0.7f);
+		}
+		if (Options.bDrawSkeleton)
+		{
+			DrawSkeleton(Pixels, View, Mesh->GetRefSkeleton());
+		}
+		if (!StorePicture(Width, Height, Pixels, Result))
+		{
+			OutError = TEXT("The picture could not be compressed.");
+			return false;
+		}
+		if (Options.bPlaceButtons)
+		{
+			PlaceButtons(*Hierarchy, View, Result);
+		}
+		Preset = MoveTemp(Result);
+		return true;
+	}
+
+	bool TakeViewportSnapshot(FTatoolsPickerPreset& Preset, FString& OutError)
+	{
+		FViewport* Viewport = GEditor ? GEditor->GetActiveViewport() : nullptr;
+		TArray<FColor> Pixels;
+		if (!Viewport || !Viewport->ReadPixels(Pixels))
+		{
+			OutError = TEXT("There is no level viewport to photograph.");
+			return false;
+		}
+		return StoreScaledPicture(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, MoveTemp(Pixels), Preset, OutError);
+	}
+
+	bool LoadBackgroundFile(const FString& FilePath, FTatoolsPickerPreset& Preset, FString& OutError)
+	{
+		FImage Image;
+		if (!FImageUtils::LoadImage(*FilePath, Image))
+		{
+			OutError = FString::Printf(TEXT("Could not read %s as a picture."), *FilePath);
+			return false;
+		}
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		const TArrayView64<FColor> View = Image.AsBGRA8();
+		TArray<FColor> Pixels(View.GetData(), int32(View.Num()));
+		return StoreScaledPicture(Image.SizeX, Image.SizeY, MoveTemp(Pixels), Preset, OutError);
+	}
+}

@@ -3,6 +3,7 @@
 #include "ThreepeatAnimToolsBPLibrary.h"
 #include "ThreepeatAnimTools.h"
 #include "TatoolsCompat.h"
+#include "TatoolsSequencerUtils.h"
 
 #include "CurveEditor.h"
 #include "CurveEditorAlignToLastKeyFilter.h"
@@ -12,9 +13,7 @@
 
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Editor.h"
-#include "ILevelSequenceEditorToolkit.h"
 #include "ISequencer.h"
-#include "LevelSequence.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MovieScene.h"
@@ -22,7 +21,6 @@
 #include "MovieSceneTrack.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSlomoSection.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "UObject/Package.h"
 #include "UnrealClient.h"
@@ -31,49 +29,6 @@
 
 namespace TatoolsPrivate
 {
-	/** Name returned by IAssetEditorInstance::GetEditorName() for the Level Sequence editor toolkit. */
-	static const FName LevelSequenceEditorName(TEXT("LevelSequenceEditor"));
-
-	/**
-	 * Calls Func for the Sequencer of every Level Sequence that is currently open in an editor.
-	 * Only looks at assets that are already open, so it never loads assets from disk.
-	 */
-	static void ForEachOpenLevelSequencer(TFunctionRef<void(const TSharedRef<ISequencer>&)> Func)
-	{
-		if (!GEditor)
-		{
-			return;
-		}
-
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		if (!AssetEditorSubsystem)
-		{
-			return;
-		}
-
-		for (UObject* EditedAsset : AssetEditorSubsystem->GetAllEditedAssets())
-		{
-			ULevelSequence* LevelSeq = Cast<ULevelSequence>(EditedAsset);
-			if (!LevelSeq)
-			{
-				continue;
-			}
-
-			IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSeq, false);
-			if (!AssetEditor || AssetEditor->GetEditorName() != LevelSequenceEditorName)
-			{
-				continue;
-			}
-
-			ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
-			TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer();
-			if (Sequencer.IsValid())
-			{
-				Func(Sequencer.ToSharedRef());
-			}
-		}
-	}
-
 	/** Returns the curve editor hosted by a Sequencer, or null if it has none. */
 	static TSharedPtr<FCurveEditor> GetSequencerCurveEditor(const TSharedRef<ISequencer>& Sequencer)
 	{
