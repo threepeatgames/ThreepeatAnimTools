@@ -11,6 +11,7 @@
 
 class UAnimSequence;
 class UIKRetargeter;
+class USkeletalMesh;
 
 /** Which part of the loop may change to close the seam. */
 UENUM(BlueprintType)
@@ -79,6 +80,13 @@ struct THREEPEATANIMTOOLS_API FTatoolsInsertSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert", meta = (ClampMin = "0.0", Units = "s"))
 	float BlendSeconds = 0.25f;
 
+	/**
+	 * Start the clip where the character is, facing the same way. Off: play it where it was recorded.
+	 * The clip's height is always kept.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
+	bool bStartAtCharacter = true;
+
 	/** Leave out keys that are not needed. Mocap has one key per frame, which is hard to edit by hand. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
 	bool bReduceKeys = true;
@@ -90,6 +98,56 @@ struct THREEPEATANIMTOOLS_API FTatoolsInsertSettings
 	/** Needed only when the clip is for a different skeleton than the character. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
 	TSoftObjectPtr<UIKRetargeter> Retargeter;
+};
+
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
+{
+	GENERATED_BODY()
+
+	/** A planted foot moves slower than this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.1", Units = "CentimetersPerSecond"))
+	float MaxSpeed = 20.f;
+
+	/** A planted foot is no higher than this above the lowest point it reaches in the range. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxHeight = 5.f;
+
+	/** How long the foot takes to ease into and out of each hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.0", Units = "s"))
+	float BlendSeconds = 0.15f;
+
+	/** The IK controls that place the feet. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
+	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl") };
+
+	/** Controls that carry the feet along. Tatools warns when one of them moves. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
+	TArray<FName> ParentControls = { TEXT("root_ctrl"), TEXT("global_ctrl") };
+};
+
+/** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsBatchSettings
+{
+	GENERATED_BODY()
+
+	/** Retargets clips made for another skeleton to the current character. Leave empty to skip. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch")
+	TSoftObjectPtr<UIKRetargeter> Retargeter;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch")
+	bool bSmooth = true;
+
+	/** Lower removes more shaking, and also softens fast moves such as hits and foot plants. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch", meta = (EditCondition = "bSmooth", ClampMin = "0.5", Units = "Hz"))
+	float SmoothCutoffHz = 8.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch")
+	bool bLoop = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch", meta = (EditCondition = "bLoop"))
+	FTatoolsLoopSettings Loop;
 };
 
 /** Seamless loops and mocap clean-up. Every function reports what it did, or why it could not, in OutMessage. */
@@ -113,4 +171,23 @@ public:
 	/** Bakes an Anim Sequence, such as a markerless mocap take, onto the current Control Rig at the playhead. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Insert")
 	static bool InsertAnimation(UAnimSequence* Clip, const FTatoolsInsertSettings& Settings, FString& OutMessage);
+
+	/**
+	 * Finds when the feet are planted and holds them still, over the Sequencer selection range or the playback
+	 * range. Works on the IK foot controls. Run it before taking the travel out of a loop.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static bool LockFeet(const FTatoolsFootLockSettings& Settings, FString& OutMessage);
+
+	/** Takes fast shaking out of the rig's keys over the same range. With controls selected, only those change. */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static bool SmoothSequencerKeys(float CutoffHz, FString& OutMessage);
+
+	/** Makes a copy of an Anim Sequence without the shaking. The original is not changed. */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static UAnimSequence* MakeSmoothAnimSequence(UAnimSequence* Source, float CutoffHz, FString& OutMessage);
+
+	/** Retargets, smooths and loops many clips at once. Makes new assets and leaves the originals alone. */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static TArray<UAnimSequence*> ProcessClips(const TArray<UAnimSequence*>& Clips, USkeletalMesh* TargetMesh, const FTatoolsBatchSettings& Settings, FString& OutMessage);
 };

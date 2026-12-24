@@ -176,4 +176,27 @@ namespace TatoolsPrivate
 		OutRig = Found[0];
 		return true;
 	}
+
+	FName MirrorName(const FName& Name)
+	{
+		static const TCHAR* const Pairs[][2] = { { TEXT("_l_"), TEXT("_r_") }, { TEXT("Left"), TEXT("Right") }, { TEXT("left"), TEXT("right") } };
+		const FString Text = Name.ToString();
+		for (const TCHAR* const (&Pair)[2] : Pairs)
+		{
+			if (Text.Contains(Pair[0], ESearchCase::CaseSensitive))
+			{
+				return FName(*Text.Replace(Pair[0], Pair[1], ESearchCase::CaseSensitive));
+			}
+			if (Text.Contains(Pair[1], ESearchCase::CaseSensitive))
+			{
+				return FName(*Text.Replace(Pair[1], Pair[0], ESearchCase::CaseSensitive));
+			}
+		}
+		if (Text.EndsWith(TEXT("_l")) || Text.EndsWith(TEXT("_r")))
+		{
+			const TCHAR Side = Text[Text.Len() - 1];
+			return FName(*(Text.LeftChop(1) + (Side == TEXT('l') ? TEXT("r") : Side == TEXT('L') ? TEXT("R") : Side == TEXT('r') ? TEXT("l") : TEXT("L"))));
+		}
+		return Name;
+	}
 }

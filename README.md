@@ -10,6 +10,7 @@ This repository contains Unreal 5.6+ curve editor filters and a heavily-modified
 Open everything from **Tools > Tatools** in the level editor.
 
 - **Preset Picker**: a control picker with a preset for each kind of character. See [Docs/Presets.md](Docs/Presets.md).
+- **Poses and keys**: copy, mirror and save poses, and switch IK/FK without a pop. See [Docs/PosesAndKeys.md](Docs/PosesAndKeys.md).
 - **Seamless loops and mocap clean-up**: see [Docs/LoopsAndMocap.md](Docs/LoopsAndMocap.md).
 - **Classic Picker**: the original picker for MetaHuman and Mannequin rigs.
 - **Curve Editor filters**: Make Hold, Align to First/Last Key, Shift Keys to Playhead.

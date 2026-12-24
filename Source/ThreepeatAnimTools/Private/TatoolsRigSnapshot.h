@@ -34,6 +34,9 @@ namespace TatoolsPrivate
 	/** Stores what the level viewport shows as the background. */
 	bool TakeViewportSnapshot(FTatoolsPickerPreset& Preset, FString& OutError);
 
+	/** A small picture of the level viewport as base64 PNG. */
+	bool TakeThumbnail(FString& OutPng, FString& OutError);
+
 	/** Stores a PNG or JPG file as the background. */
 	bool LoadBackgroundFile(const FString& FilePath, FTatoolsPickerPreset& Preset, FString& OutError);
 }

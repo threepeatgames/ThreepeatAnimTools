@@ -15,7 +15,13 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
   - Drag to select several buttons. Shift adds and Ctrl removes.
 - **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
-- **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. Clips for another skeleton go through an IK Retargeter.
+- **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
+- **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
+- **Switch IK/FK** without changing the pose (#11).
+- **Clean up**: hold planted feet still, and remove shaking from keys or clips.
+- **Process many clips**: retarget, smooth and loop the clips selected in the Content Browser.
+- Presets can have several pages, on/off switches and sliders.
+- All text in the new picker can be translated (#7). No translations are included yet.
 - Both pickers can be opened from the Tools menu.
 - Preset, loop and insert functions are available to Blueprints and Python.
 - One release now covers every supported engine, UE 5.6 to 5.9 (see `Scripts/engines.json`), built automatically when a `v*` tag is pushed.

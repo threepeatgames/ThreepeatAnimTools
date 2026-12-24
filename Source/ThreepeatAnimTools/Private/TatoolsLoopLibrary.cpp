@@ -2,6 +2,8 @@
 
 #include "TatoolsLoopLibrary.h"
 #include "Core/TatoolsLoopMath.h"
+#include "Core/TatoolsMotionMath.h"
+#include "TatoolsChannels.h"
 #include "TatoolsSequencerUtils.h"
 #include "ThreepeatAnimTools.h"
 
@@ -20,13 +22,16 @@
 #include "IPythonScriptPlugin.h"
 #include "ISequencer.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "ReferenceSkeleton.h"
 #include "Retargeter/IKRetargeter.h"
+#include "Rigs/RigHierarchy.h"
 #include "ScopedTransaction.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "TatoolsLoop"
 
@@ -140,6 +145,40 @@ namespace TatoolsLoop
 		return Result;
 	}
 
+	/** Every bone track of a clip. */
+	static TMap<FName, TArray<FTransform>> GetTracks(const IAnimationDataModel* Model)
+	{
+		TMap<FName, TArray<FTransform>> Tracks;
+		TArray<FName> Names;
+		Model->GetBoneTrackNames(Names);
+		for (const FName& Name : Names)
+		{
+			Model->GetBoneTrackTransforms(Name, Tracks.Add(Name));
+		}
+		return Tracks;
+	}
+
+	static void SplitKeys(const TArray<FTransform>& Keys, TArray<FVector>& OutPositions, std::vector<FQuat4>& OutRotations, TArray<FVector>& OutScales)
+	{
+		for (const FTransform& Key : Keys)
+		{
+			const FQuat Rotation = Key.GetRotation();
+			OutPositions.Add(Key.GetLocation());
+			OutScales.Add(Key.GetScale3D());
+			OutRotations.push_back({ Rotation.X, Rotation.Y, Rotation.Z, Rotation.W });
+		}
+	}
+
+	static TArray<FQuat> ToQuats(const std::vector<FQuat4>& Rotations)
+	{
+		TArray<FQuat> Result;
+		for (const FQuat4& Rotation : Rotations)
+		{
+			Result.Add(FQuat(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W).GetNormalized());
+		}
+		return Result;
+	}
+
 	/** Travel shorter than this is drift, and gets closed like everything else. */
 	static constexpr double MinTravel = 10.0;
 
@@ -184,110 +223,6 @@ namespace TatoolsLoop
 	}
 
 	// ---------------------------------------------------------------- Sequencer channels
-
-	/** The nine float channels of one transform control. Missing ones are null. */
-	struct FControlChannels
-	{
-		FMovieSceneFloatChannel* Location[3] = {};
-		FMovieSceneFloatChannel* Rotation[3] = {};
-		/** Scale and plain float controls. */
-		TArray<FMovieSceneFloatChannel*> Other;
-	};
-
-	/** Groups the section's channels by control. Channel names look like "hand_l_ik_ctrl.Location.X". */
-	static TMap<FName, FControlChannels> GetControlChannels(UMovieSceneSection* Section, const TSet<FName>& OnlyControls)
-	{
-		TMap<FName, FControlChannels> Result;
-		const FMovieSceneChannelProxy& Proxy = Section->GetChannelProxy();
-		const TArrayView<FMovieSceneFloatChannel*> Channels = Proxy.GetChannels<FMovieSceneFloatChannel>();
-		const TArrayView<const FMovieSceneChannelMetaData> MetaData = Proxy.GetMetaData<FMovieSceneFloatChannel>();
-		for (int32 Index = 0; Index < Channels.Num(); ++Index)
-		{
-			TArray<FString> Parts;
-			MetaData[Index].Name.ToString().ParseIntoArray(Parts, TEXT("."));
-			// The section's own blend weight sits in the same list. It has no control, so leave it alone.
-			if (Parts.Num() == 0 || !Channels[Index] || (Parts.Num() == 1 && Parts[0] == TEXT("Weight")))
-			{
-				continue;
-			}
-			const FName Control(*Parts[0]);
-			if (OnlyControls.Num() > 0 && !OnlyControls.Contains(Control))
-			{
-				continue;
-			}
-			FControlChannels& Entry = Result.FindOrAdd(Control);
-			const int32 Axis = Parts.Num() < 3 ? INDEX_NONE : Parts[2] == TEXT("X") ? 0 : Parts[2] == TEXT("Y") ? 1 : Parts[2] == TEXT("Z") ? 2 : INDEX_NONE;
-			if (Axis != INDEX_NONE && Parts[1] == TEXT("Location"))
-			{
-				Entry.Location[Axis] = Channels[Index];
-			}
-			else if (Axis != INDEX_NONE && Parts[1] == TEXT("Rotation"))
-			{
-				Entry.Rotation[Axis] = Channels[Index];
-			}
-			else
-			{
-				Entry.Other.Add(Channels[Index]);
-			}
-		}
-		return Result;
-	}
-
-	/** Count display frames in ticks. FFrameNumber's own operator* goes through float and loses ticks. */
-	static FFrameNumber Frames(FFrameNumber Step, int32 Count)
-	{
-		return FFrameNumber(Step.Value * Count);
-	}
-
-	static double Sample(const FMovieSceneFloatChannel* Channel, FFrameNumber Time)
-	{
-		float Value = 0.f;
-		if (Channel)
-		{
-			Channel->Evaluate(FFrameTime(Time), Value);
-		}
-		return Value;
-	}
-
-	static bool IsAnimated(const FMovieSceneFloatChannel* Channel)
-	{
-		return Channel && Channel->GetNumKeys() > 0;
-	}
-
-	static FVec3 Sample3(FMovieSceneFloatChannel* const (&Channels)[3], FFrameNumber Time)
-	{
-		return { Sample(Channels[0], Time), Sample(Channels[1], Time), Sample(Channels[2], Time) };
-	}
-
-	/**
-	 * Adds Offset(Time) to a channel between two times, with one key per display frame.
-	 * Keys outside the range are not touched.
-	 */
-	static void AddOffset(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, TFunctionRef<double(FFrameNumber)> Offset)
-	{
-		// Sample first: replacing keys changes what the channel evaluates to.
-		TArray<TPair<FFrameNumber, float>> NewKeys;
-		for (FFrameNumber Time = From; Time < To; Time += Step)
-		{
-			NewKeys.Emplace(Time, float(Sample(Channel, Time) + Offset(Time)));
-		}
-		NewKeys.Emplace(To, float(Sample(Channel, To) + Offset(To)));
-
-		TMovieSceneChannelData<FMovieSceneFloatValue> Data = Channel->GetData();
-		for (int32 Index = Data.GetTimes().Num() - 1; Index >= 0; --Index)
-		{
-			const FFrameNumber Time = Data.GetTimes()[Index];
-			if (Time >= From && Time <= To)
-			{
-				Data.RemoveKey(Index);
-			}
-		}
-		for (const TPair<FFrameNumber, float>& Key : NewKeys)
-		{
-			Channel->AddCubicKey(Key.Key, Key.Value);
-		}
-		Channel->AutoSetTangents();
-	}
 
 	/**
 	 * Value of every animated channel at a moment and one frame on, so a later change can be blended to match.
@@ -411,48 +346,137 @@ namespace TatoolsLoop
 		}
 	}
 
-	/** The rig the tools act on: the selected one, or the only one in the sequence. */
-	static bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage)
+	/** Runs the best-range search when it is asked for. OutRange stays invalid when it is not. */
+	static bool FindRange(UAnimSequence* Source, const FTatoolsLoopSettings& Settings, FLoopRange& OutRange, FString& OutMessage)
 	{
-		const TArray<TatoolsPrivate::FRigInfo> Rigs = TatoolsPrivate::GetRigs();
-		if (Rigs.Num() == 0)
+		const IAnimationDataModel* Model = Source->GetDataModel();
+		const int32 NumKeys = Model->GetNumberOfKeys();
+		if (NumKeys < 4)
 		{
-			OutMessage = TEXT("Open a Level Sequence with a Control Rig track first.");
+			OutMessage = LOCTEXT("MsgTheClipIsTooShortTo", "The clip is too short to loop.").ToString();
 			return false;
 		}
-		if (!TatoolsPrivate::GetSelectedRig(Rigs, OutRig))
+		if (!Settings.bFindBestRange)
 		{
-			if (Rigs.Num() > 1)
-			{
-				OutMessage = TEXT("There are several rigs in this sequence. Select the character you want to change.");
-				return false;
-			}
-			OutRig = Rigs[0];
+			return true;
 		}
-		UMovieSceneControlRigParameterTrack* Track = OutRig.Track.Get();
-		OutSection = Track ? Track->GetSectionToKey() : nullptr;
-		if (!OutSection && Track && Track->GetAllSections().Num() > 0)
+		// The search compares every pair of frames. Past this many it would look like a hang.
+		if (NumKeys > 6000)
 		{
-			OutSection = Track->GetAllSections()[0];
-		}
-		if (!OutSection)
-		{
-			OutMessage = TEXT("The Control Rig track has no section to key.");
+			OutMessage = LOCTEXT("MsgTheClipHasMoreThanFrames", "The clip has more than 6000 frames. Trim it to the part you want, then find the loop in that.").ToString();
 			return false;
 		}
-		if (OutSection->IsReadOnly() || OutSection->IsLocked())
+		OutRange = FindBestLoop(GetPoseFeatures(Source, GetTracks(Model), NumKeys), FMath::RoundToInt32(Settings.MinLoopSeconds * Model->GetFrameRate().AsDecimal()), NumKeys - 1);
+		if (!OutRange.IsValid())
 		{
-			OutMessage = TEXT("The Control Rig section is locked.");
+			OutMessage = LOCTEXT("MsgNoLoopFoundTryAShorter", "No loop found. Try a shorter minimum length, or turn off Find Best Range.").ToString();
 			return false;
 		}
 		return true;
 	}
 
-	/** One display frame in ticks. */
-	static FFrameNumber GetStep(const ISequencer& Sequencer)
+	/** Makes a clip loop, trimmed to Range when that is valid. Changes the clip itself. */
+	static void LoopInPlace(UAnimSequence* Result, const FTatoolsLoopSettings& Settings, const FLoopRange& Range)
 	{
-		const FFrameNumber Step = FFrameRate::TransformTime(FFrameTime(1), Sequencer.GetFocusedDisplayRate(), Sequencer.GetFocusedTickResolution()).RoundToFrame();
-		return FMath::Max(Step, FFrameNumber(1));
+		IAnimationDataController& Controller = Result->GetController();
+		const IAnimationDataModel* Model = Result->GetDataModel();
+		const double FramesPerSecond = Model->GetFrameRate().AsDecimal();
+		Controller.OpenBracket(LOCTEXT("MakeLoop", "Make Loop"), false);
+
+		if (Range.IsValid())
+		{
+			// Trim through the controller so curves, notifies and sync markers move along with the bones.
+			const int32 NumFrames = Model->GetNumberOfFrames();
+			if (Range.Last < NumFrames)
+			{
+				Controller.ResizeNumberOfFrames(FFrameNumber(Range.Last), FFrameNumber(Range.Last), FFrameNumber(NumFrames), false);
+			}
+			if (Range.First > 0)
+			{
+				Controller.ResizeNumberOfFrames(FFrameNumber(Range.Last - Range.First), FFrameNumber(0), FFrameNumber(Range.First), false);
+			}
+			if (Model->GetNumberOfFrames() != Range.Last - Range.First)
+			{
+				UE_LOG(LogTatools, Warning, TEXT("Trimming %s gave %d frames, expected %d."), *Result->GetName(), Model->GetNumberOfFrames(), Range.Last - Range.First);
+			}
+		}
+
+		FLoopOptions Options;
+		Options.BlendFrames = Settings.BlendSeconds * FramesPerSecond;
+		Options.EndShare = GetEndShare(Settings.Blend);
+
+		const FName TravelBone = FindTravelBone(Model, Settings.TravelNames);
+		TArray<FName> TrackNames;
+		Model->GetBoneTrackNames(TrackNames);
+		for (const FName& Name : TrackNames)
+		{
+			TArray<FTransform> Keys;
+			Model->GetBoneTrackTransforms(Name, Keys);
+			if (Keys.Num() < 3)
+			{
+				continue;
+			}
+
+			TArray<FVector> Positions, Scales;
+			std::vector<FQuat4> Rotations;
+			SplitKeys(Keys, Positions, Rotations, Scales);
+
+			LoopVectors(Positions, Options, Name == TravelBone, Settings.Travel);
+			LoopVectors(Scales, Options, false, Settings.Travel);
+			MakeLoop(Rotations, Options);
+
+			Controller.SetBoneTrackKeys(Name, Positions, ToQuats(Rotations), Scales, false);
+		}
+
+		Controller.CloseBracket(false);
+		Result->bLoop = true;
+		Result->MarkPackageDirty();
+	}
+
+	/** Takes fast shaking out of every bone of a clip. Changes the clip itself. */
+	static void SmoothInPlace(UAnimSequence* Clip, double CutoffHz)
+	{
+		IAnimationDataController& Controller = Clip->GetController();
+		const IAnimationDataModel* Model = Clip->GetDataModel();
+		const double FramesPerSecond = Model->GetFrameRate().AsDecimal();
+		Controller.OpenBracket(LOCTEXT("SmoothClip", "Smooth Clip"), false);
+		for (const TPair<FName, TArray<FTransform>>& Track : GetTracks(Model))
+		{
+			if (Track.Value.Num() < 4)
+			{
+				continue;
+			}
+			TArray<FVector> Positions, Scales;
+			std::vector<FQuat4> Rotations;
+			SplitKeys(Track.Value, Positions, Rotations, Scales);
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				std::vector<double> Series = GetAxis(Positions, Axis);
+				SmoothSeries(Series, CutoffHz, FramesPerSecond);
+				for (int32 Index = 0; Index < Positions.Num(); ++Index)
+				{
+					Positions[Index][Axis] = Series[Index];
+				}
+			}
+			SmoothSeries(Rotations, CutoffHz, FramesPerSecond);
+			Controller.SetBoneTrackKeys(Track.Key, Positions, ToQuats(Rotations), Scales, false);
+		}
+		Controller.CloseBracket(false);
+		Clip->MarkPackageDirty();
+	}
+
+	/** Copies a clip next to the original. */
+	static UAnimSequence* CopyClip(UAnimSequence* Source, const TCHAR* Suffix, FString& OutMessage)
+	{
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+		FString PackageName, AssetName;
+		AssetTools.CreateUniqueAssetName(Source->GetOutermost()->GetName(), Suffix, PackageName, AssetName);
+		UAnimSequence* Result = Cast<UAnimSequence>(AssetTools.DuplicateAsset(AssetName, FPackageName::GetLongPackagePath(PackageName), Source));
+		if (!Result)
+		{
+			OutMessage = LOCTEXT("MsgCouldNotMakeACopyOf", "Could not make a copy of the clip.").ToString();
+		}
+		return Result;
 	}
 }
 
@@ -460,127 +484,50 @@ UAnimSequence* UTatoolsLoopLibrary::MakeLoopingAnimSequence(UAnimSequence* Sourc
 {
 	using namespace TatoolsLoop;
 
-	const IAnimationDataModel* SourceModel = Source ? Source->GetDataModel() : nullptr;
-	if (!SourceModel)
+	if (!Source || !Source->GetDataModel())
 	{
-		OutMessage = TEXT("Pick an Anim Sequence first.");
+		OutMessage = LOCTEXT("MsgPickAnAnimSequenceFirst", "Pick an Anim Sequence first.").ToString();
 		return nullptr;
 	}
-	if (SourceModel->GetNumberOfKeys() < 4)
-	{
-		OutMessage = TEXT("The clip is too short to loop.");
-		return nullptr;
-	}
-
 	// Look for the range before making a copy, so a failed search leaves nothing behind.
-	const double FramesPerSecond = SourceModel->GetFrameRate().AsDecimal();
 	FLoopRange Range;
-	if (Settings.bFindBestRange)
+	if (!FindRange(Source, Settings, Range, OutMessage))
 	{
-		TArray<FName> Names;
-		SourceModel->GetBoneTrackNames(Names);
-		TMap<FName, TArray<FTransform>> Tracks;
-		for (const FName& Name : Names)
-		{
-			SourceModel->GetBoneTrackTransforms(Name, Tracks.Add(Name));
-		}
-		const int32 NumKeys = SourceModel->GetNumberOfKeys();
-		// The search compares every pair of frames. Past this many it would look like a hang.
-		if (NumKeys > 6000)
-		{
-			OutMessage = TEXT("The clip has more than 6000 frames. Trim it to the part you want, then find the loop in that.");
-			return nullptr;
-		}
-		Range = FindBestLoop(GetPoseFeatures(Source, Tracks, NumKeys), FMath::RoundToInt32(Settings.MinLoopSeconds * FramesPerSecond), NumKeys - 1);
-		if (!Range.IsValid())
-		{
-			OutMessage = TEXT("No loop found. Try a shorter minimum length, or turn off Find Best Range.");
-			return nullptr;
-		}
+		return nullptr;
 	}
-
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	FString PackageName, AssetName;
-	AssetTools.CreateUniqueAssetName(Source->GetOutermost()->GetName(), TEXT("_Loop"), PackageName, AssetName);
-	UAnimSequence* Result = Cast<UAnimSequence>(AssetTools.DuplicateAsset(AssetName, FPackageName::GetLongPackagePath(PackageName), Source));
+	UAnimSequence* Result = CopyClip(Source, TEXT("_Loop"), OutMessage);
 	if (!Result)
 	{
-		OutMessage = TEXT("Could not make a copy of the clip.");
 		return nullptr;
 	}
+	LoopInPlace(Result, Settings, Range);
 
-	IAnimationDataController& Controller = Result->GetController();
-	const IAnimationDataModel* Model = Result->GetDataModel();
-	Controller.OpenBracket(LOCTEXT("MakeLoop", "Make Loop"), false);
-
+	OutMessage = FText::Format(LOCTEXT("MsgMadeS", "Made {0} ({1} s)."), FText::FromString(Result->GetName()), FText::AsNumber(Result->GetPlayLength(), &FNumberFormattingOptions().SetMaximumFractionalDigits(2))).ToString();
 	if (Range.IsValid())
 	{
-		// Trim through the controller so curves, notifies and sync markers move along with the bones.
-		const int32 NumFrames = Model->GetNumberOfFrames();
-		if (Range.Last < NumFrames)
-		{
-			Controller.ResizeNumberOfFrames(FFrameNumber(Range.Last), FFrameNumber(Range.Last), FFrameNumber(NumFrames), false);
-		}
-		if (Range.First > 0)
-		{
-			Controller.ResizeNumberOfFrames(FFrameNumber(Range.Last - Range.First), FFrameNumber(0), FFrameNumber(Range.First), false);
-		}
-		if (Model->GetNumberOfFrames() != Range.Last - Range.First)
-		{
-			UE_LOG(LogTatools, Warning, TEXT("Trimming %s gave %d frames, expected %d."), *Result->GetName(), Model->GetNumberOfFrames(), Range.Last - Range.First);
-		}
-	}
-
-	FLoopOptions Options;
-	Options.BlendFrames = Settings.BlendSeconds * FramesPerSecond;
-	Options.EndShare = GetEndShare(Settings.Blend);
-
-	const FName TravelBone = FindTravelBone(Model, Settings.TravelNames);
-	TArray<FName> TrackNames;
-	Model->GetBoneTrackNames(TrackNames);
-	for (const FName& Name : TrackNames)
-	{
-		TArray<FTransform> Keys;
-		Model->GetBoneTrackTransforms(Name, Keys);
-		if (Keys.Num() < 3)
-		{
-			continue;
-		}
-
-		TArray<FVector> Positions, Scales;
-		std::vector<FQuat4> Rotations;
-		for (const FTransform& Key : Keys)
-		{
-			const FQuat Rotation = Key.GetRotation();
-			Positions.Add(Key.GetLocation());
-			Scales.Add(Key.GetScale3D());
-			Rotations.push_back({ Rotation.X, Rotation.Y, Rotation.Z, Rotation.W });
-		}
-
-		LoopVectors(Positions, Options, Name == TravelBone, Settings.Travel);
-		LoopVectors(Scales, Options, false, Settings.Travel);
-		MakeLoop(Rotations, Options);
-
-		TArray<FQuat> NewRotations;
-		for (const FQuat4& Rotation : Rotations)
-		{
-			NewRotations.Add(FQuat(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W).GetNormalized());
-		}
-		Controller.SetBoneTrackKeys(Name, Positions, NewRotations, Scales, false);
-	}
-
-	Controller.CloseBracket(false);
-	Result->bLoop = true;
-	Result->MarkPackageDirty();
-
-	OutMessage = FString::Printf(TEXT("Made %s (%.2f s)."), *Result->GetName(), Result->GetPlayLength());
-	if (Range.IsValid())
-	{
-		OutMessage += FString::Printf(TEXT(" Used frames %d to %d of the original."), Range.First, Range.Last);
+		OutMessage += FText::Format(LOCTEXT("MsgUsedFramesToOfTheOriginal", " Used frames {0} to {1} of the original."), FText::AsNumber(Range.First), FText::AsNumber(Range.Last)).ToString();
 		if (Range.Mismatch > 3.0)
 		{
-			OutMessage += TEXT(" The best match was not close, so check the blend for sliding feet.");
+			OutMessage += LOCTEXT("MsgTheBestMatchWasNotClose", " The best match was not close, so check the blend for sliding feet.").ToString();
 		}
+	}
+	return Result;
+}
+
+UAnimSequence* UTatoolsLoopLibrary::MakeSmoothAnimSequence(UAnimSequence* Source, float CutoffHz, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	if (!Source || !Source->GetDataModel())
+	{
+		OutMessage = LOCTEXT("MsgPickAnAnimSequenceFirst", "Pick an Anim Sequence first.").ToString();
+		return nullptr;
+	}
+	UAnimSequence* Result = CopyClip(Source, TEXT("_Smooth"), OutMessage);
+	if (Result)
+	{
+		SmoothInPlace(Result, CutoffHz);
+		OutMessage = FText::Format(LOCTEXT("MsgMadeWithoutTheShakingAboveHz", "Made {0} without the shaking above {1} Hz."), FText::FromString(Result->GetName()), FText::AsNumber(CutoffHz, &FNumberFormattingOptions().SetMaximumFractionalDigits(1))).ToString();
 	}
 	return Result;
 }
@@ -594,21 +541,16 @@ bool UTatoolsLoopLibrary::MakeSequencerLoop(const FTatoolsLoopSettings& Settings
 	UMovieSceneSection* Section = nullptr;
 	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
 	{
-		OutMessage = OutMessage.IsEmpty() ? FString(TEXT("Open a Level Sequence first.")) : OutMessage;
+		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
 		return false;
 	}
 
-	TRange<FFrameNumber> Range = Sequencer->GetSelectionRange();
-	if (Range.IsEmpty() || !Range.HasLowerBound() || !Range.HasUpperBound())
-	{
-		Range = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
-	}
 	const FFrameNumber Step = GetStep(*Sequencer);
-	const FFrameNumber First = Range.GetLowerBoundValue();
-	const int32 NumFrames = (Range.GetUpperBoundValue() - First).Value / Step.Value;
-	if (NumFrames < 4)
+	FFrameNumber First;
+	int32 NumFrames = 0;
+	if (!GetRange(*Sequencer, 4, First, NumFrames))
 	{
-		OutMessage = TEXT("The range is too short to loop. Set a selection range in Sequencer (I and O keys).");
+		OutMessage = LOCTEXT("MsgTheRangeIsTooShortTo", "The range is too short to loop. Set a selection range in Sequencer (I and O keys).").ToString();
 		return false;
 	}
 	const FFrameNumber Last = First + Frames(Step, NumFrames);
@@ -718,17 +660,32 @@ bool UTatoolsLoopLibrary::MakeSequencerLoop(const FTatoolsLoopSettings& Settings
 
 	if (NumChanged == 0)
 	{
-		OutMessage = Selected.Num() > 0 ? TEXT("The selected controls have no keys.") : TEXT("The rig has no keys to loop.");
+		OutMessage = Selected.Num() > 0 ? LOCTEXT("MsgTheSelectedControlsHaveNoKeys", "The selected controls have no keys.").ToString() : LOCTEXT("MsgTheRigHasNoKeysTo", "The rig has no keys to loop.").ToString();
 		return false;
 	}
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	OutMessage = FString::Printf(TEXT("%s now loops over %d frames (%s)."), *Rig.GetLabel(), NumFrames,
-		Selected.Num() > 0 ? *FString::Printf(TEXT("%d selected controls"), Selected.Num()) : TEXT("all controls"));
+	const FText Scope = Selected.Num() > 0 ? FText::Format(LOCTEXT("SelectedScope", "{0} selected controls"), FText::AsNumber(Selected.Num())) : LOCTEXT("WholeRigScope", "whole rig");
+	OutMessage = FText::Format(LOCTEXT("SequencerLooped", "{0} now loops over {1} frames ({2})."), FText::FromString(Rig.GetLabel()), FText::AsNumber(NumFrames), Scope).ToString();
 	return true;
 }
 
 namespace TatoolsLoop
 {
+	/** The character a clip was made on. */
+	static USkeletalMesh* GetSourceMesh(const UAnimSequence* Clip, FString& OutMessage)
+	{
+		USkeletalMesh* Mesh = Clip->GetPreviewMesh();
+		if (!Mesh && Clip->GetSkeleton())
+		{
+			Mesh = Clip->GetSkeleton()->GetPreviewMesh();
+		}
+		if (!Mesh)
+		{
+			OutMessage = FText::Format(LOCTEXT("MsgSetAPreviewMeshOnSo", "Set a preview mesh on {0} so Tatools knows which character it was made on."), FText::FromString(Clip->GetName())).ToString();
+		}
+		return Mesh;
+	}
+
 	/**
 	 * Retargets through Python. The C++ batch function changed its parameters between 5.6 and 5.8, while the
 	 * Python call has taken these same arguments in all of them.
@@ -738,7 +695,7 @@ namespace TatoolsLoop
 		IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
 		if (!Python || !Python->IsPythonAvailable())
 		{
-			OutMessage = TEXT("Turn on the Python Editor Script Plugin to retarget from here.");
+			OutMessage = LOCTEXT("MsgTurnOnThePythonEditorScript", "Turn on the Python Editor Script Plugin to retarget from here.").ToString();
 			return nullptr;
 		}
 		FPythonCommandEx Command;
@@ -765,8 +722,100 @@ namespace TatoolsLoop
 			}
 		}
 		UE_LOG(LogTatools, Warning, TEXT("Retarget failed (%s): %s"), bRan ? TEXT("no result") : TEXT("script error"), *Command.CommandResult);
-		OutMessage = TEXT("Retargeting failed. The Output Log has the details.");
+		OutMessage = LOCTEXT("MsgRetargetingFailedTheOutputLogHas", "Retargeting failed. The Output Log has the details.").ToString();
 		return nullptr;
+	}
+}
+
+namespace TatoolsLoop
+{
+	static bool IsHips(const FName& Name)
+	{
+		return Name == TEXT("pelvis") || Name == TEXT("hips");
+	}
+
+	/** Where the character's hips are now, in the character's own space. */
+	static bool GetRigHips(UControlRig* Rig, FTransform& OutHips)
+	{
+		const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
+		if (Hierarchy)
+		{
+			for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Bone))
+			{
+				if (IsHips(Key.Name))
+				{
+					OutHips = Hierarchy->GetGlobalTransform(Key);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A temporary copy of the clip that starts where the character is, facing the same way. The whole skeleton is
+	 * moved by its root bone, so the performance itself does not change. Null when the skeleton has no hips.
+	 */
+	static UAnimSequence* PlaceClip(UAnimSequence* Clip, const FTransform& WantedHips)
+	{
+		const USkeleton* Skeleton = Clip->GetSkeleton();
+		const IAnimationDataModel* SourceModel = Clip->GetDataModel();
+		if (!Skeleton || !SourceModel)
+		{
+			return nullptr;
+		}
+		const FReferenceSkeleton& Ref = Skeleton->GetReferenceSkeleton();
+		int32 Hips = INDEX_NONE;
+		for (int32 Bone = 0; Bone < Ref.GetRawBoneNum() && Hips == INDEX_NONE; ++Bone)
+		{
+			Hips = IsHips(Ref.GetBoneName(Bone)) ? Bone : INDEX_NONE;
+		}
+		if (Hips == INDEX_NONE)
+		{
+			return nullptr;
+		}
+		FTransform ClipHips = FTransform::Identity;
+		for (int32 Bone = Hips; Bone != INDEX_NONE; Bone = Ref.GetRawParentIndex(Bone))
+		{
+			TArray<FTransform> Keys;
+			if (SourceModel->IsValidBoneTrackName(Ref.GetBoneName(Bone)))
+			{
+				SourceModel->GetBoneTrackTransforms(Ref.GetBoneName(Bone), Keys);
+			}
+			ClipHips = ClipHips * (Keys.Num() > 0 ? Keys[0] : Ref.GetRawRefBonePose()[Bone]);
+		}
+		auto ToVec = [](const FVector& V) { return FVec3{ V.X, V.Y, V.Z }; };
+		auto ToQuat = [](const FQuat& Q) { return FQuat4{ Q.X, Q.Y, Q.Z, Q.W }; };
+		const FPlacement Placement = LineUp(ToVec(ClipHips.GetLocation()), ToQuat(ClipHips.GetRotation()), ToVec(WantedHips.GetLocation()), ToQuat(WantedHips.GetRotation()));
+		const FTransform Move(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0));
+
+		UAnimSequence* Result = DuplicateObject<UAnimSequence>(Clip, GetTransientPackage());
+		const FName Root = Ref.GetBoneName(0);
+		IAnimationDataController& Controller = Result->GetController();
+		const IAnimationDataModel* Model = Result->GetDataModel();
+		TArray<FTransform> Keys;
+		if (Model->IsValidBoneTrackName(Root))
+		{
+			Model->GetBoneTrackTransforms(Root, Keys);
+		}
+		else
+		{
+			Controller.AddBoneCurve(Root, false);
+		}
+		if (Keys.Num() == 0)
+		{
+			Keys.Init(Ref.GetRawRefBonePose()[0], Model->GetNumberOfKeys());
+		}
+		TArray<FVector> Positions, Scales;
+		TArray<FQuat> Rotations;
+		for (const FTransform& Key : Keys)
+		{
+			const FTransform Moved = Key * Move;
+			Positions.Add(Moved.GetLocation());
+			Rotations.Add(Moved.GetRotation());
+			Scales.Add(Moved.GetScale3D());
+		}
+		return Controller.SetBoneTrackKeys(Root, Positions, Rotations, Scales, false) ? Result : nullptr;
 	}
 }
 
@@ -776,7 +825,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 
 	if (!Clip)
 	{
-		OutMessage = TEXT("Pick an Anim Sequence first.");
+		OutMessage = LOCTEXT("MsgPickAnAnimSequenceFirst", "Pick an Anim Sequence first.").ToString();
 		return false;
 	}
 	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
@@ -784,14 +833,14 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	UMovieSceneSection* Section = nullptr;
 	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
 	{
-		OutMessage = OutMessage.IsEmpty() ? FString(TEXT("Open a Level Sequence first.")) : OutMessage;
+		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
 		return false;
 	}
 	USkeletalMeshComponent* MeshComponent = Rig.Mesh.Get();
 	USkeletalMesh* Mesh = MeshComponent ? MeshComponent->GetSkeletalMeshAsset() : nullptr;
 	if (!Mesh || !Mesh->GetSkeleton())
 	{
-		OutMessage = TEXT("The rig is not bound to a character with a skeletal mesh.");
+		OutMessage = LOCTEXT("MsgTheRigIsNotBoundTo", "The rig is not bound to a character with a skeletal mesh.").ToString();
 		return false;
 	}
 
@@ -801,18 +850,12 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 		UIKRetargeter* Retargeter = Settings.Retargeter.LoadSynchronous();
 		if (!Retargeter)
 		{
-			OutMessage = FString::Printf(TEXT("%s is for the skeleton %s, but the character uses %s. Pick an IK Retargeter and try again."),
-				*Clip->GetName(), *GetNameSafe(ClipSkeleton), *Mesh->GetSkeleton()->GetName());
+			OutMessage = FText::Format(LOCTEXT("MsgIsForTheSkeletonButThe", "{0} is for the skeleton {1}, but the character uses {2}. Pick an IK Retargeter and try again."), FText::FromString(Clip->GetName()), FText::FromString(GetNameSafe(ClipSkeleton)), FText::FromString(Mesh->GetSkeleton()->GetName())).ToString();
 			return false;
 		}
-		USkeletalMesh* SourceMesh = Clip->GetPreviewMesh();
-		if (!SourceMesh && ClipSkeleton)
-		{
-			SourceMesh = ClipSkeleton->GetPreviewMesh();
-		}
+		USkeletalMesh* SourceMesh = GetSourceMesh(Clip, OutMessage);
 		if (!SourceMesh)
 		{
-			OutMessage = FString::Printf(TEXT("Set a preview mesh on %s so Tatools knows which character it was made on."), *Clip->GetName());
 			return false;
 		}
 		Clip = Retarget(Clip, SourceMesh, Mesh, Retargeter, OutMessage);
@@ -824,15 +867,24 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 
 	const FFrameNumber Step = GetStep(*Sequencer);
 	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-	// Snap to a whole display frame, or every baked key would sit between frames.
-	const FFrameNumber Playhead = Sequencer->GetLocalTime().Time.RoundToFrame();
-	const FFrameNumber Start = FFrameNumber(FMath::RoundToInt32(double(Playhead.Value) / Step.Value) * Step.Value);
+	// On a whole display frame, or every baked key would sit between frames.
+	const FFrameNumber Start = GetPlayhead(*Sequencer);
 	const int32 NumFrames = FMath::RoundToInt32(TickResolution.AsFrameNumber(Clip->GetPlayLength()).Value / double(Step.Value));
 	const FFrameNumber End = Start + Frames(Step, NumFrames);
 	if (NumFrames < 2)
 	{
-		OutMessage = TEXT("The clip is too short.");
+		OutMessage = LOCTEXT("MsgTheClipIsTooShort", "The clip is too short.").ToString();
 		return false;
+	}
+
+	const FString ClipName = Clip->GetName();
+	bool bPlaced = false;
+	if (Settings.bStartAtCharacter)
+	{
+		FTransform Hips;
+		UAnimSequence* Placed = GetRigHips(Rig.Rig.Get(), Hips) ? PlaceClip(Clip, Hips) : nullptr;
+		bPlaced = Placed != nullptr;
+		Clip = bPlaced ? Placed : Clip;
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("InsertAnimation", "Insert Animation On Rig"));
@@ -859,7 +911,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (!bLoaded)
 	{
-		OutMessage = TEXT("Unreal could not bake the clip onto this rig. The rig needs a Backwards Solve.");
+		OutMessage = LOCTEXT("MsgUnrealCouldNotBakeTheClip", "Unreal could not bake the clip onto this rig. The rig needs a Backwards Solve.").ToString();
 		return false;
 	}
 
@@ -875,9 +927,281 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	}
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	OutMessage = FString::Printf(TEXT("Put %s on %s: %d frames from the playhead%s."), *Clip->GetName(), *Rig.GetLabel(), NumFrames,
-		BlendFrames > 0 && (bKeysBefore || bKeysAfter) ? TEXT(", blended with the keys around it") : TEXT(""));
+	OutMessage = FText::Format(LOCTEXT("MsgPutOnFramesFromThePlayhead", "Put {0} on {1}: {2} frames from the playhead{3}."), FText::FromString(ClipName), FText::FromString(Rig.GetLabel()), FText::AsNumber(NumFrames), BlendFrames > 0 && (bKeysBefore || bKeysAfter) ? LOCTEXT("MsgBlendedWithTheKeysAroundIt", ", blended with the keys around it") : FText::GetEmpty()).ToString();
+	if (Settings.bStartAtCharacter && !bPlaced)
+	{
+		OutMessage += LOCTEXT("MsgItPlaysWhereItWasRecorded", " It plays where it was recorded, because no bone named pelvis or hips was found.").ToString();
+	}
 	return true;
+}
+
+bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
+	TatoolsPrivate::FRigInfo Rig;
+	UMovieSceneSection* Section = nullptr;
+	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
+	{
+		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
+		return false;
+	}
+	FFrameNumber First;
+	int32 NumFrames = 0;
+	if (!GetRange(*Sequencer, 4, First, NumFrames))
+	{
+		OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
+		return false;
+	}
+	const FFrameNumber Step = GetStep(*Sequencer);
+	const FFrameNumber Last = First + Frames(Step, NumFrames);
+	const double FramesPerSecond = Sequencer->GetFocusedDisplayRate().AsDecimal();
+	// No names would mean every control on the rig.
+	if (Settings.FootControls.Num() == 0)
+	{
+		OutMessage = LOCTEXT("MsgAddTheNamesOfTheFeet", "Add the names of the feet under Foot Controls.").ToString();
+		return false;
+	}
+	FContactOptions Options;
+	Options.MaxSpeed = Settings.MaxSpeed;
+	Options.MaxHeight = Settings.MaxHeight;
+
+	const FScopedTransaction Transaction(LOCTEXT("LockFeet", "Lock Feet"));
+	Section->SetFlags(RF_Transactional);
+	Section->Modify();
+
+	int32 NumFeet = 0, NumContacts = 0;
+	for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Settings.FootControls)))
+	{
+		FControlChannels& Foot = Pair.Value;
+		if (!IsAnimated(Foot.Location[0]) || !IsAnimated(Foot.Location[1]) || !IsAnimated(Foot.Location[2]))
+		{
+			continue;
+		}
+		++NumFeet;
+		std::vector<FVec3> Path;
+		for (int32 Index = 0; Index <= NumFrames; ++Index)
+		{
+			Path.push_back(Sample3(Foot.Location, First + Frames(Step, Index)));
+		}
+		const std::vector<FContact> Contacts = FindContacts(Path, FramesPerSecond, Options);
+		if (Contacts.empty())
+		{
+			continue;
+		}
+		NumContacts += int32(Contacts.size());
+		const std::vector<FVec3> Offsets = LockOffsets(Path, Contacts, Settings.BlendSeconds * FramesPerSecond);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			AddOffset(Foot.Location[Axis], First, Last, Step, [&](FFrameNumber Time)
+			{
+				const FVec3& Offset = Offsets[size_t((Time - First).Value / Step.Value)];
+				return Axis == 0 ? Offset.X : Axis == 1 ? Offset.Y : Offset.Z;
+			});
+		}
+	}
+	if (NumContacts == 0)
+	{
+		OutMessage = NumFeet == 0
+			? LOCTEXT("MsgNoIKFootControlsWithKeys", "No IK foot controls with keys were found. Check the names under Foot Controls, and that the legs use IK.").ToString()
+			: LOCTEXT("MsgNoPlantedFeetFoundInThis", "No planted feet found in this range. Raise Max Speed or Max Height, or keep the travel if this is an in-place loop.").ToString();
+		return false;
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	OutMessage = FText::Format(LOCTEXT("MsgLockedStepsOnFeet", "Locked {0} steps on {1} feet."), FText::AsNumber(NumContacts), FText::AsNumber(NumFeet)).ToString();
+
+	// The feet are held in the space of their parent, so a parent that moves would still drag them.
+	for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Settings.ParentControls)))
+	{
+		if (!Settings.ParentControls.Contains(Pair.Key))
+		{
+			continue;
+		}
+		for (int32 Axis = 0; Axis < 2; ++Axis)
+		{
+			if (FMath::Abs(Sample(Pair.Value.Location[Axis], Last) - Sample(Pair.Value.Location[Axis], First)) > 1.0)
+			{
+				OutMessage += FText::Format(LOCTEXT("MsgMovesInThisRangeAndMay", " {0} moves in this range and may still slide them."), FText::FromString(Pair.Key.ToString())).ToString();
+				break;
+			}
+		}
+	}
+	return true;
+}
+
+bool UTatoolsLoopLibrary::SmoothSequencerKeys(float CutoffHz, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
+	TatoolsPrivate::FRigInfo Rig;
+	UMovieSceneSection* Section = nullptr;
+	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
+	{
+		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
+		return false;
+	}
+	FFrameNumber First;
+	int32 NumFrames = 0;
+	if (!GetRange(*Sequencer, 6, First, NumFrames))
+	{
+		OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
+		return false;
+	}
+	const FFrameNumber Step = GetStep(*Sequencer);
+	const FFrameNumber Last = First + Frames(Step, NumFrames);
+	const double FramesPerSecond = Sequencer->GetFocusedDisplayRate().AsDecimal();
+
+	const FScopedTransaction Transaction(LOCTEXT("SmoothKeys", "Smooth Keys"));
+	Section->SetFlags(RF_Transactional);
+	Section->Modify();
+
+	int32 NumChanged = 0;
+	auto SmoothChannels = [&](FMovieSceneFloatChannel* const* Channels, int32 Num, bool bAngles)
+	{
+		std::vector<double> Before[3], After[3];
+		for (int32 Index = 0; Index <= NumFrames; ++Index)
+		{
+			FVec3 Value;
+			double* const Values[3] = { &Value.X, &Value.Y, &Value.Z };
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				*Values[Axis] = Sample(Channels[Axis], First + Frames(Step, Index));
+				Before[Axis].push_back(*Values[Axis]);
+			}
+			if (bAngles && Index > 0)
+			{
+				// A jump from 180 to -180 is no movement, and must not be smoothed into a spin.
+				Value = NearestEuler(Value, { After[0].back(), After[1].back(), After[2].back() });
+			}
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				After[Axis].push_back(*Values[Axis]);
+			}
+		}
+		for (int32 Axis = 0; Axis < Num; ++Axis)
+		{
+			if (!IsAnimated(Channels[Axis]))
+			{
+				continue;
+			}
+			const std::vector<double> Continuous = After[Axis];
+			SmoothSeries(After[Axis], CutoffHz, FramesPerSecond);
+			AddOffset(Channels[Axis], First, Last, Step, [&](FFrameNumber Time)
+			{
+				// Fade in at both ends so the range still meets the keys around it.
+				const int32 Index = (Time - First).Value / Step.Value;
+				const double Fade = FMath::Clamp(FMath::Min(Index, NumFrames - Index) / 3.0, 0.0, 1.0);
+				return FMath::Lerp(Continuous[Index], After[Axis][Index], Fade) - Before[Axis][Index];
+			});
+			++NumChanged;
+		}
+	};
+	for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Rig.Rig->CurrentControlSelection())))
+	{
+		FControlChannels& Control = Pair.Value;
+		for (FMovieSceneFloatChannel* Channel : Control.Location)
+		{
+			SmoothChannels(&Channel, 1, false);
+		}
+		if (IsAnimated(Control.Rotation[0]) && IsAnimated(Control.Rotation[1]) && IsAnimated(Control.Rotation[2]))
+		{
+			SmoothChannels(Control.Rotation, 3, true);
+		}
+		else
+		{
+			for (FMovieSceneFloatChannel* Channel : Control.Rotation)
+			{
+				SmoothChannels(&Channel, 1, false);
+			}
+		}
+	}
+	if (NumChanged == 0)
+	{
+		OutMessage = LOCTEXT("MsgThereAreNoKeysToSmooth", "There are no keys to smooth.").ToString();
+		return false;
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	OutMessage = FText::Format(LOCTEXT("MsgSmoothedCurvesOverFrames", "Smoothed {0} curves over {1} frames."), FText::AsNumber(NumChanged), FText::AsNumber(NumFrames)).ToString();
+	return true;
+}
+
+TArray<UAnimSequence*> UTatoolsLoopLibrary::ProcessClips(const TArray<UAnimSequence*>& Clips, USkeletalMesh* TargetMesh, const FTatoolsBatchSettings& Settings, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	TArray<UAnimSequence*> Results;
+	TArray<FString> Problems;
+	UIKRetargeter* Retargeter = Settings.Retargeter.LoadSynchronous();
+	if (Retargeter && !TargetMesh)
+	{
+		OutMessage = LOCTEXT("MsgSelectTheCharacterToRetargetTo", "Select the character to retarget to first.").ToString();
+		return Results;
+	}
+	if (!Retargeter && !Settings.bSmooth && !Settings.bLoop)
+	{
+		OutMessage = LOCTEXT("MsgNothingToDoPickAnIK", "Nothing to do. Pick an IK Retargeter, or turn on Smooth or Loop.").ToString();
+		return Results;
+	}
+
+	FScopedSlowTask Task(float(Clips.Num()), LOCTEXT("Processing", "Processing clips"));
+	Task.MakeDialog(true);
+	for (UAnimSequence* Clip : Clips)
+	{
+		if (Task.ShouldCancel())
+		{
+			Problems.Add(LOCTEXT("MsgCancelled", "Cancelled.").ToString());
+			break;
+		}
+		Task.EnterProgressFrame(1.f, FText::FromString(GetNameSafe(Clip)));
+		if (!Clip || !Clip->GetDataModel())
+		{
+			continue;
+		}
+		FString Problem;
+		UAnimSequence* Result = nullptr;
+		if (Retargeter && Clip->GetSkeleton() != TargetMesh->GetSkeleton())
+		{
+			USkeletalMesh* SourceMesh = GetSourceMesh(Clip, Problem);
+			Result = SourceMesh ? Retarget(Clip, SourceMesh, TargetMesh, Retargeter, Problem) : nullptr;
+		}
+		else if (Settings.bSmooth || Settings.bLoop)
+		{
+			Result = CopyClip(Clip, TEXT("_Clean"), Problem);
+		}
+		else
+		{
+			continue; // Already for this character.
+		}
+		if (Result && Settings.bSmooth)
+		{
+			SmoothInPlace(Result, Settings.SmoothCutoffHz);
+		}
+		if (Result && Settings.bLoop)
+		{
+			FLoopRange Range;
+			if (FindRange(Result, Settings.Loop, Range, Problem))
+			{
+				LoopInPlace(Result, Settings.Loop, Range);
+			}
+		}
+		if (Result)
+		{
+			Results.Add(Result);
+		}
+		if (!Problem.IsEmpty())
+		{
+			UE_LOG(LogTatools, Warning, TEXT("%s: %s"), *Clip->GetName(), *Problem);
+			Problems.Add(FString::Printf(TEXT("%s: %s"), *Clip->GetName(), *Problem));
+		}
+	}
+	OutMessage = FText::Format(LOCTEXT("MsgMadeClipsFrom", "Made {0} clips from {1}."), FText::AsNumber(Results.Num()), FText::AsNumber(Clips.Num())).ToString();
+	if (Problems.Num() > 0)
+	{
+		OutMessage += FText::Format(LOCTEXT("MsgHadProblemsListedInTheOutput", " {0} had problems, listed in the Output Log. First: {1}"), FText::AsNumber(Problems.Num()), FText::FromString(Problems[0])).ToString();
+	}
+	return Results;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,6 +1,6 @@
 # Seamless loops and mocap
 
-Both tools are at the bottom of the Tatools Preset Picker.
+These tools are at the bottom of the Tatools Preset Picker.
 
 ## Seamless loop
 
@@ -29,8 +29,19 @@ Meshcapade's capture is now Epic's *MetaHuman Animator Markerless Motion Capture
 
 The clip replaces the rig's keys for its length and blends with the keys before and after it.
 
+With *Start At Character* on, the clip starts where the character's hips are and faces the same way. Turn it off to play the clip where it was recorded. The height is kept either way.
+
 Known limits:
 
-- The clip plays where it was recorded, relative to the character. If the take starts away from the origin, the blend slides the character there. Move the character or the root control first.
 - The rig needs a Backwards Solve.
-- Foot sliding inside the take is not corrected.
+- *Start At Character* needs a bone named `pelvis` or `hips`.
+
+## Clean up
+
+- **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still. It works on the IK foot controls, so the legs must be in IK. Run it before taking the travel out of a loop. If it finds too few steps, raise *Max Speed* or *Max Height*.
+- **Smooth keys in Sequencer** removes shaking faster than the number you set. 8 Hz suits most takes. Lower values also soften fast moves. With controls selected, only those change.
+- **Make smooth copy of clip** does the same to a copy of the picked Anim Sequence, ending in `_Smooth`.
+
+## Many clips at once
+
+Select Anim Sequences in the Content Browser and press **Process selected clips** under *Process many clips*. Each clip can be retargeted to the current character, smoothed and looped, in that order. The originals are not changed. Clips with problems are listed in the Output Log.

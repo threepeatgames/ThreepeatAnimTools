@@ -1,0 +1,216 @@
+// Copyright Threepeat LLC, 2024. All Rights Reserved.
+
+#include "TatoolsChannels.h"
+#include "TatoolsSequencerUtils.h"
+
+#include "Channels/MovieSceneBoolChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ControlRig.h"
+#include "ISequencer.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
+
+#define LOCTEXT_NAMESPACE "TatoolsChannels"
+
+namespace TatoolsLoop
+{
+	TMap<FName, FControlChannels> GetControlChannels(UMovieSceneSection* Section, const TSet<FName>& OnlyControls)
+	{
+		TMap<FName, FControlChannels> Result;
+		const FMovieSceneChannelProxy& Proxy = Section->GetChannelProxy();
+		const TArrayView<FMovieSceneFloatChannel*> Channels = Proxy.GetChannels<FMovieSceneFloatChannel>();
+		const TArrayView<const FMovieSceneChannelMetaData> MetaData = Proxy.GetMetaData<FMovieSceneFloatChannel>();
+		for (int32 Index = 0; Index < Channels.Num(); ++Index)
+		{
+			TArray<FString> Parts;
+			MetaData[Index].Name.ToString().ParseIntoArray(Parts, TEXT("."));
+			// The section's own blend weight sits in the same list. It has no control, so leave it alone.
+			if (Parts.Num() == 0 || !Channels[Index] || (Parts.Num() == 1 && Parts[0] == TEXT("Weight")))
+			{
+				continue;
+			}
+			const FName Control(*Parts[0]);
+			if (OnlyControls.Num() > 0 && !OnlyControls.Contains(Control))
+			{
+				continue;
+			}
+			FControlChannels& Entry = Result.FindOrAdd(Control);
+			const int32 Axis = Parts.Num() < 3 ? INDEX_NONE : Parts[2] == TEXT("X") ? 0 : Parts[2] == TEXT("Y") ? 1 : Parts[2] == TEXT("Z") ? 2 : INDEX_NONE;
+			if (Axis != INDEX_NONE && Parts[1] == TEXT("Location"))
+			{
+				Entry.Location[Axis] = Channels[Index];
+			}
+			else if (Axis != INDEX_NONE && Parts[1] == TEXT("Rotation"))
+			{
+				Entry.Rotation[Axis] = Channels[Index];
+			}
+			else
+			{
+				Entry.Other.Add(Channels[Index]);
+				Parts.RemoveAt(0);
+				Entry.OtherNames.Add(FString::Join(Parts, TEXT(".")));
+			}
+		}
+		return Result;
+	}
+
+	FFrameNumber Frames(FFrameNumber Step, int32 Count)
+	{
+		return FFrameNumber(Step.Value * Count);
+	}
+
+	double Sample(const FMovieSceneFloatChannel* Channel, FFrameNumber Time)
+	{
+		float Value = 0.f;
+		if (Channel)
+		{
+			Channel->Evaluate(FFrameTime(Time), Value);
+		}
+		return Value;
+	}
+
+	bool IsAnimated(const FMovieSceneFloatChannel* Channel)
+	{
+		return Channel && Channel->GetNumKeys() > 0;
+	}
+
+	FVec3 Sample3(FMovieSceneFloatChannel* const (&Channels)[3], FFrameNumber Time)
+	{
+		return { Sample(Channels[0], Time), Sample(Channels[1], Time), Sample(Channels[2], Time) };
+	}
+
+	void AddOffset(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, TFunctionRef<double(FFrameNumber)> Offset)
+	{
+		// Sample first: replacing keys changes what the channel evaluates to.
+		TArray<TPair<FFrameNumber, float>> NewKeys;
+		for (FFrameNumber Time = From; Time < To; Time += Step)
+		{
+			NewKeys.Emplace(Time, float(Sample(Channel, Time) + Offset(Time)));
+		}
+		NewKeys.Emplace(To, float(Sample(Channel, To) + Offset(To)));
+
+		TMovieSceneChannelData<FMovieSceneFloatValue> Data = Channel->GetData();
+		for (int32 Index = Data.GetTimes().Num() - 1; Index >= 0; --Index)
+		{
+			const FFrameNumber Time = Data.GetTimes()[Index];
+			if (Time >= From && Time <= To)
+			{
+				Data.RemoveKey(Index);
+			}
+		}
+		for (const TPair<FFrameNumber, float>& Key : NewKeys)
+		{
+			Channel->AddCubicKey(Key.Key, Key.Value);
+		}
+		Channel->AutoSetTangents();
+	}
+
+	bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage)
+	{
+		const TArray<TatoolsPrivate::FRigInfo> Rigs = TatoolsPrivate::GetRigs();
+		if (Rigs.Num() == 0)
+		{
+			OutMessage = LOCTEXT("MsgOpenALevelSequenceWithA", "Open a Level Sequence with a Control Rig track first.").ToString();
+			return false;
+		}
+		if (!TatoolsPrivate::GetSelectedRig(Rigs, OutRig))
+		{
+			if (Rigs.Num() > 1)
+			{
+				OutMessage = LOCTEXT("MsgThereAreSeveralRigsInThis", "There are several rigs in this sequence. Select the character you want to change.").ToString();
+				return false;
+			}
+			OutRig = Rigs[0];
+		}
+		UMovieSceneControlRigParameterTrack* Track = OutRig.Track.Get();
+		OutSection = Track ? Track->GetSectionToKey() : nullptr;
+		if (!OutSection && Track && Track->GetAllSections().Num() > 0)
+		{
+			OutSection = Track->GetAllSections()[0];
+		}
+		if (!OutSection)
+		{
+			OutMessage = LOCTEXT("MsgTheControlRigTrackHasNo", "The Control Rig track has no section to key.").ToString();
+			return false;
+		}
+		if (OutSection->IsReadOnly() || OutSection->IsLocked())
+		{
+			OutMessage = LOCTEXT("MsgTheControlRigSectionIsLocked", "The Control Rig section is locked.").ToString();
+			return false;
+		}
+		return true;
+	}
+
+	FFrameNumber GetStep(const ISequencer& Sequencer)
+	{
+		const FFrameNumber Step = FFrameRate::TransformTime(FFrameTime(1), Sequencer.GetFocusedDisplayRate(), Sequencer.GetFocusedTickResolution()).RoundToFrame();
+		return FMath::Max(Step, FFrameNumber(1));
+	}
+
+	TMap<FName, FMovieSceneBoolChannel*> GetBoolChannels(UMovieSceneSection* Section, const TSet<FName>& OnlyControls)
+	{
+		TMap<FName, FMovieSceneBoolChannel*> Result;
+		const FMovieSceneChannelProxy& Proxy = Section->GetChannelProxy();
+		const TArrayView<FMovieSceneBoolChannel*> Channels = Proxy.GetChannels<FMovieSceneBoolChannel>();
+		const TArrayView<const FMovieSceneChannelMetaData> MetaData = Proxy.GetMetaData<FMovieSceneBoolChannel>();
+		for (int32 Index = 0; Index < Channels.Num(); ++Index)
+		{
+			if (Channels[Index] && (OnlyControls.Num() == 0 || OnlyControls.Contains(MetaData[Index].Name)))
+			{
+				Result.Add(MetaData[Index].Name, Channels[Index]);
+			}
+		}
+		return Result;
+	}
+
+	void SetKey(FMovieSceneFloatChannel* Channel, FFrameNumber Time, double Value)
+	{
+		if (!Channel)
+		{
+			return;
+		}
+		TMovieSceneChannelData<FMovieSceneFloatValue> Data = Channel->GetData();
+		const int32 Existing = Data.FindKey(Time);
+		if (Existing != INDEX_NONE)
+		{
+			Data.GetValues()[Existing].Value = float(Value);
+		}
+		else
+		{
+			Channel->AddCubicKey(Time, float(Value));
+		}
+		Channel->AutoSetTangents();
+	}
+
+	void SetKey(FMovieSceneBoolChannel* Channel, FFrameNumber Time, bool bValue)
+	{
+		if (Channel)
+		{
+			Channel->GetData().UpdateOrAddKey(Time, bValue);
+		}
+	}
+
+	FFrameNumber GetPlayhead(const ISequencer& Sequencer)
+	{
+		const FFrameNumber Step = GetStep(Sequencer);
+		const FFrameNumber Playhead = Sequencer.GetLocalTime().Time.RoundToFrame();
+		return FFrameNumber(FMath::RoundToInt32(double(Playhead.Value) / Step.Value) * Step.Value);
+	}
+
+	bool GetRange(const ISequencer& Sequencer, int32 MinFrames, FFrameNumber& OutFirst, int32& OutNumFrames)
+	{
+		TRange<FFrameNumber> Range = Sequencer.GetSelectionRange();
+		if (Range.IsEmpty() || !Range.HasLowerBound() || !Range.HasUpperBound())
+		{
+			Range = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+		}
+		OutFirst = Range.GetLowerBoundValue();
+		OutNumFrames = (Range.GetUpperBoundValue() - OutFirst).Value / GetStep(Sequencer).Value;
+		return OutNumFrames >= MinFrames;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

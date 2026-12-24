@@ -1,0 +1,19 @@
+# Poses and keys
+
+These tools are under **Poses and keys** in the Tatools Preset Picker. They work on the selected character's Control Rig at the Sequencer playhead, and Ctrl+Z undoes them.
+
+| Button | What it does |
+| --- | --- |
+| Copy, Paste | Copies the pose and keys it at the playhead. With controls selected, only those are copied or changed. |
+| Paste mirrored | Keys the copied pose with left and right swapped. |
+| Mirror pose | Swaps left and right at the playhead. |
+| Key selected, Key whole rig | Keys the values as they are now. |
+| Switch IK/FK | Switches the arm or leg of the selected control. The controls that take over are first moved to where the limb is, so the pose stays the same. |
+| Save pose | Saves the pose with a picture of the viewport. |
+
+Click a saved pose to key it. Shift+click keys it mirrored. Poses are stored in `Config/Tatools/Poses`, so a team can share them through source control.
+
+Notes:
+
+- Mirroring pairs controls by name: `_l_` with `_r_`, and Left with Right. It reads each control's rest position on the rig, so the two sides may point different ways.
+- IK/FK switching needs a rig with a Backwards Solve, and a switch named like `arm_l_fk_ik_switch`.

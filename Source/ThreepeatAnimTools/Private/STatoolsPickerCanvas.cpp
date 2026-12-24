@@ -23,6 +23,7 @@ namespace TatoolsCanvas
 void STatoolsPickerCanvas::Construct(const FArguments& InArgs)
 {
 	OnSelectControls = InArgs._OnSelectControls;
+	OnSetValue = InArgs._OnSetValue;
 	OnEditStarted = InArgs._OnEditStarted;
 	OnEdited = InArgs._OnEdited;
 	OnUndo = InArgs._OnUndo;
@@ -33,11 +34,12 @@ void STatoolsPickerCanvas::SetPreset(const TSharedPtr<FTatoolsPickerPreset>& InP
 {
 	Preset = InPreset;
 	Hovered = INDEX_NONE;
+	Sliding = INDEX_NONE;
 	bDragging = false;
 	const int32 NumButtons = Preset.IsValid() ? Preset->Buttons.Num() : 0;
 	for (auto It = Picked.CreateIterator(); It; ++It)
 	{
-		if (*It >= NumButtons)
+		if (*It >= NumButtons || !IsShown(Preset->Buttons[*It]))
 		{
 			It.RemoveCurrent();
 		}
@@ -79,8 +81,45 @@ void STatoolsPickerCanvas::SetEditMode(bool bEnabled)
 	SetPickedButtons({});
 }
 
-void STatoolsPickerCanvas::SetRigState(const TSet<FName>& InAvailable, const TSet<FName>& InSelected)
+void STatoolsPickerCanvas::SetPage(const FString& InPage)
 {
+	Page = InPage;
+	Hovered = INDEX_NONE;
+	SetPickedButtons({}); // Or Delete would remove buttons nobody can see.
+}
+
+float STatoolsPickerCanvas::GetValue(const FTatoolsPickerButton& Button) const
+{
+	for (const FName& Control : Button.Controls)
+	{
+		if (const float* Value = Values.Find(Control))
+		{
+			return *Value;
+		}
+	}
+	return 0.f;
+}
+
+float STatoolsPickerCanvas::GetSliderValue(const FTatoolsPickerButton& Button, const FVector2D& CanvasPosition)
+{
+	const double Left = Button.Position.X - Button.Size.X * 0.5;
+	const double Alpha = FMath::Clamp((CanvasPosition.X - Left) / FMath::Max(Button.Size.X, 1.0), 0.0, 1.0);
+	return float(FMath::Lerp(double(Button.Min), double(Button.Max), Alpha));
+}
+
+void STatoolsPickerCanvas::FinishSlider(const FVector2D& CanvasPosition)
+{
+	if (Preset.IsValid() && Preset->Buttons.IsValidIndex(Sliding))
+	{
+		const FTatoolsPickerButton& Button = Preset->Buttons[Sliding];
+		OnSetValue.ExecuteIfBound(Button.Controls, GetSliderValue(Button, CanvasPosition), true);
+	}
+	Sliding = INDEX_NONE;
+}
+
+void STatoolsPickerCanvas::SetRigState(const TSet<FName>& InAvailable, const TSet<FName>& InSelected, const TMap<FName, float>& InValues)
+{
+	Values = InValues;
 	Available = InAvailable;
 	Selected = InSelected;
 	Invalidate(EInvalidateWidgetReason::Paint);
@@ -151,6 +190,10 @@ int32 STatoolsPickerCanvas::FindButton(const FVector2D& CanvasPosition) const
 		for (int32 Index = Preset->Buttons.Num() - 1; Index >= 0; --Index)
 		{
 			const FTatoolsPickerButton& Button = Preset->Buttons[Index];
+			if (!IsShown(Button))
+			{
+				continue;
+			}
 			const FVector2D Delta = CanvasPosition - Button.Position;
 			if (FMath::Abs(Delta.X) <= Button.Size.X * 0.5 && FMath::Abs(Delta.Y) <= Button.Size.Y * 0.5)
 			{
@@ -168,7 +211,13 @@ TSet<int32> STatoolsPickerCanvas::FindButtonsInDrag() const
 	const FVector2D Max = FVector2D::Max(DragStart, DragEnd);
 	for (int32 Index = 0; Preset.IsValid() && Index < Preset->Buttons.Num(); ++Index)
 	{
-		const FVector2D& Position = Preset->Buttons[Index].Position;
+		const FTatoolsPickerButton& Button = Preset->Buttons[Index];
+		// Dragging over the body should not pick up its switches and sliders as well.
+		if (!IsShown(Button) || (!bEditMode && Button.Kind != ETatoolsButtonKind::Select))
+		{
+			continue;
+		}
+		const FVector2D& Position = Button.Position;
 		if (Position.X >= Min.X && Position.X <= Max.X && Position.Y >= Min.Y && Position.Y <= Max.Y)
 		{
 			Result.Add(Index);
@@ -191,19 +240,24 @@ int32 STatoolsPickerCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& All
 	{
 		return LayerId;
 	}
-	if (BackgroundTexture.IsValid())
+	if (BackgroundTexture.IsValid() && Page.IsEmpty())
 	{
 		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId, MakeRect(Preset->BackgroundPosition, Preset->BackgroundSize), &BackgroundBrush, ESlateDrawEffect::None, FLinearColor::White);
 	}
 
 	const int32 HighlightLayer = ++LayerId;
 	const int32 ButtonLayer = ++LayerId;
+	const int32 FillLayer = ++LayerId;
 	const int32 TextLayer = ++LayerId;
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 	for (int32 Index = 0; Index < Preset->Buttons.Num(); ++Index)
 	{
 		const FTatoolsPickerButton& Button = Preset->Buttons[Index];
+		if (!IsShown(Button))
+		{
+			continue;
+		}
 		int32 NumAvailable = 0, NumSelected = 0;
 		for (const FName& Control : Button.Controls)
 		{
@@ -230,7 +284,23 @@ int32 STatoolsPickerCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& All
 			Color = FMath::Lerp(Color, FLinearColor::White, bAll ? 0.45f : 0.2f);
 			Color.A = 1.f;
 		}
-		FSlateDrawElement::MakeBox(OutDrawElements, ButtonLayer, MakeRect(Min, Button.Size), &ButtonBrush, ESlateDrawEffect::None, Color);
+		double Filled = 1.0;
+		if (Button.Kind == ETatoolsButtonKind::Toggle)
+		{
+			Filled = GetValue(Button) > 0.5f ? 1.0 : 0.0;
+		}
+		else if (Button.Kind == ETatoolsButtonKind::Slider)
+		{
+			const double Range = double(Button.Max) - Button.Min;
+			Filled = FMath::IsNearlyZero(Range) ? 0.0 : FMath::Clamp((GetValue(Button) - Button.Min) / Range, 0.0, 1.0);
+		}
+		// A switch that is off, and the empty part of a slider, show a dark version of the color.
+		const FLinearColor Empty(Color.R * 0.25f, Color.G * 0.25f, Color.B * 0.25f, Color.A);
+		FSlateDrawElement::MakeBox(OutDrawElements, ButtonLayer, MakeRect(Min, Button.Size), &ButtonBrush, ESlateDrawEffect::None, Filled < 1.0 ? Empty : Color);
+		if (Filled > 0.0 && Filled < 1.0)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements, FillLayer, MakeRect(Min, FVector2D(Button.Size.X * Filled, Button.Size.Y)), White, ESlateDrawEffect::None, Color);
+		}
 
 		if (!Button.Label.IsEmpty())
 		{
@@ -258,11 +328,17 @@ FReply STatoolsPickerCanvas::OnMouseButtonDown(const FGeometry& Geometry, const 
 		return FReply::Unhandled();
 	}
 	DragStart = DragEnd = ToCanvas(Geometry, FVector2D(Event.GetScreenSpacePosition()));
+	const int32 Index = FindButton(DragStart);
+	if (!bEditMode && Index != INDEX_NONE && Preset->Buttons[Index].Kind == ETatoolsButtonKind::Slider)
+	{
+		Sliding = Index;
+		OnSetValue.ExecuteIfBound(Preset->Buttons[Index].Controls, GetSliderValue(Preset->Buttons[Index], DragStart), false);
+		return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+	}
 	bDragging = true;
 	bMoved = false;
 	bMovingButtons = false;
 
-	const int32 Index = FindButton(DragStart);
 	if (bEditMode && Index != INDEX_NONE)
 	{
 		TSet<int32> NewPicked = Picked;
@@ -287,6 +363,16 @@ FReply STatoolsPickerCanvas::OnMouseButtonDown(const FGeometry& Geometry, const 
 FReply STatoolsPickerCanvas::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
 {
 	const FVector2D Position = ToCanvas(Geometry, FVector2D(Event.GetScreenSpacePosition()));
+	if (Sliding != INDEX_NONE)
+	{
+		DragEnd = Position;
+		if (Preset.IsValid() && Preset->Buttons.IsValidIndex(Sliding))
+		{
+			const FTatoolsPickerButton& Button = Preset->Buttons[Sliding];
+			OnSetValue.ExecuteIfBound(Button.Controls, GetSliderValue(Button, Position), false);
+		}
+		return FReply::Handled();
+	}
 	if (!bDragging)
 	{
 		const int32 NewHovered = FindButton(Position);
@@ -339,6 +425,11 @@ FReply STatoolsPickerCanvas::OnMouseMove(const FGeometry& Geometry, const FPoint
 
 FReply STatoolsPickerCanvas::OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && Sliding != INDEX_NONE)
+	{
+		FinishSlider(ToCanvas(Geometry, FVector2D(Event.GetScreenSpacePosition())));
+		return FReply::Handled().ReleaseMouseCapture();
+	}
 	if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !bDragging)
 	{
 		return FReply::Unhandled();
@@ -376,6 +467,12 @@ FReply STatoolsPickerCanvas::OnMouseButtonUp(const FGeometry& Geometry, const FP
 		}
 		else if (const int32 Index = FindButton(DragStart); Index != INDEX_NONE)
 		{
+			const FTatoolsPickerButton& Button = Preset->Buttons[Index];
+			if (Button.Kind == ETatoolsButtonKind::Toggle)
+			{
+				OnSetValue.ExecuteIfBound(Button.Controls, GetValue(Button) > 0.5f ? 0.f : 1.f, true);
+				return FReply::Handled().ReleaseMouseCapture();
+			}
 			Indices.Add(Index);
 		}
 		TSet<FName> Controls;
@@ -400,6 +497,10 @@ void STatoolsPickerCanvas::OnMouseLeave(const FPointerEvent& Event)
 void STatoolsPickerCanvas::OnMouseCaptureLost(const FCaptureLostEvent& Event)
 {
 	SLeafWidget::OnMouseCaptureLost(Event);
+	if (Sliding != INDEX_NONE)
+	{
+		FinishSlider(DragEnd); // Closes the undo step.
+	}
 	if (bDragging && bMovingButtons && bMoved)
 	{
 		OnEdited.ExecuteIfBound(); // The buttons already moved, so save them where they are.

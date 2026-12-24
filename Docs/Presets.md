@@ -15,7 +15,13 @@ The preset that ships with Tatools is never changed. Editing it makes a copy in 
 
 ## Change the background
 
-The **Background** menu can photograph the character again (front, back or side, with or without the skeleton), use the level viewport, or load a PNG or JPG. *Photograph character* keeps your buttons. *Photograph and place buttons* replaces them.
+The **Background** menu can photograph the character again (front, back or side, with or without the skeleton), use the level viewport, or load a PNG or JPG. *Photograph character* keeps your buttons. *Photograph and place buttons* replaces the ones on the main page, except switches and sliders.
+
+## Pages, switches and sliders
+
+- **New page** starts an empty page, for example for the face. *Add button* puts new buttons on the page you are on. To move a button or rename a page, change *Page* under *Picked button*.
+- *Kind* makes a button select its controls, turn them on and off, or work as a slider. Sliders run from *Min* to *Max*. *Add button* picks the kind from the control you selected.
+- Switches and sliders change the rig the way the viewport does, so they are keyed when Auto Key is on.
 
 ## Automatic selection and locking
 

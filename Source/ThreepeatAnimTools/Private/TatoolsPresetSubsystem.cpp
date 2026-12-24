@@ -13,6 +13,8 @@
 #include "Rigs/RigHierarchy.h"
 #include "UObject/UnrealType.h"
 
+#define LOCTEXT_NAMESPACE "TatoolsPresetSubsystem"
+
 namespace TatoolsPresets
 {
 	static const TCHAR* Extension = TEXT(".tatools.json");
@@ -84,6 +86,19 @@ TSet<FName> FTatoolsPickerPreset::GetButtonControls() const
 	for (const FTatoolsPickerButton& Button : Buttons)
 	{
 		Result.Append(Button.Controls);
+	}
+	return Result;
+}
+
+TArray<FString> FTatoolsPickerPreset::GetPages() const
+{
+	TArray<FString> Result;
+	for (const FTatoolsPickerButton& Button : Buttons)
+	{
+		if (!Button.Page.IsEmpty())
+		{
+			Result.AddUnique(Button.Page);
+		}
 	}
 	return Result;
 }
@@ -245,18 +260,18 @@ bool UTatoolsPresetSubsystem::PresetFromJson(const FString& Json, FTatoolsPicker
 	FTatoolsPresetFile File;
 	if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &File) || File.TatoolsPresetVersion < 1)
 	{
-		OutError = TEXT("This is not a Tatools preset file.");
+		OutError = LOCTEXT("MsgThisIsNotATatoolsPreset", "This is not a Tatools preset file.").ToString();
 		return false;
 	}
 	if (File.TatoolsPresetVersion > FTatoolsPresetFile::CurrentVersion)
 	{
-		OutError = TEXT("This preset was made with a newer version of Tatools. Update the plugin to use it.");
+		OutError = LOCTEXT("MsgThisPresetWasMadeWithA", "This preset was made with a newer version of Tatools. Update the plugin to use it.").ToString();
 		return false;
 	}
 	File.Preset.Name.TrimStartAndEndInline();
 	if (File.Preset.Name.IsEmpty() || File.Preset.CanvasSize.X < 1.0 || File.Preset.CanvasSize.Y < 1.0)
 	{
-		OutError = TEXT("The preset has no name or no canvas size.");
+		OutError = LOCTEXT("MsgThePresetHasNoNameOr", "The preset has no name or no canvas size.").ToString();
 		return false;
 	}
 	OutPreset = MoveTemp(File.Preset);
@@ -269,7 +284,7 @@ bool UTatoolsPresetSubsystem::SavePreset(const FTatoolsPickerPreset& Preset, FSt
 	Clean.Name.TrimStartAndEndInline();
 	if (Clean.Name.IsEmpty())
 	{
-		OutError = TEXT("Give the preset a name.");
+		OutError = LOCTEXT("MsgGiveThePresetAName", "Give the preset a name.").ToString();
 		return false;
 	}
 	FString Json;
@@ -277,7 +292,7 @@ bool UTatoolsPresetSubsystem::SavePreset(const FTatoolsPickerPreset& Preset, FSt
 	const FString File = Existing && !Existing->bBuiltIn ? Existing->File : GetProjectFile(Clean.Name);
 	if (!PresetToJson(Clean, Json) || !FFileHelper::SaveStringToFile(Json, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		OutError = FString::Printf(TEXT("Could not write %s. If it is under source control, check it out first."), *File);
+		OutError = FText::Format(LOCTEXT("MsgCouldNotWriteIfItIs", "Could not write {0}. If it is under source control, check it out first."), FText::FromString(File)).ToString();
 		return false;
 	}
 	FEntry Entry;
@@ -293,13 +308,13 @@ bool UTatoolsPresetSubsystem::DeletePreset(const FString& Name, FString& OutErro
 {
 	if (!Presets.Contains(Name) || IsBuiltIn(Name))
 	{
-		OutError = TEXT("Only presets saved in this project can be deleted.");
+		OutError = LOCTEXT("MsgOnlyPresetsSavedInThisProject", "Only presets saved in this project can be deleted.").ToString();
 		return false;
 	}
 	const FString File = Presets[Name].File;
 	if (FPaths::FileExists(File) && !IFileManager::Get().Delete(*File))
 	{
-		OutError = FString::Printf(TEXT("Could not delete %s."), *File);
+		OutError = FText::Format(LOCTEXT("MsgCouldNotDelete", "Could not delete {0}."), FText::FromString(File)).ToString();
 		return false;
 	}
 	ReloadPresets();
@@ -316,7 +331,7 @@ bool UTatoolsPresetSubsystem::RenamePreset(const FString& OldName, const FString
 	}
 	if (MakeUniqueName(CleanName) != CleanName)
 	{
-		OutError = TEXT("There is already a preset with that name.");
+		OutError = LOCTEXT("MsgThereIsAlreadyAPresetWith", "There is already a preset with that name.").ToString();
 		return false;
 	}
 	FTatoolsPickerPreset Renamed = *Existing;
@@ -349,7 +364,7 @@ bool UTatoolsPresetSubsystem::ImportPreset(const FString& FilePath, FString& Out
 	FString Json;
 	if (!FFileHelper::LoadFileToString(Json, *FilePath))
 	{
-		OutError = FString::Printf(TEXT("Could not read %s."), *FilePath);
+		OutError = FText::Format(LOCTEXT("MsgCouldNotRead", "Could not read {0}."), FText::FromString(FilePath)).ToString();
 		return false;
 	}
 	FTatoolsPickerPreset Preset;
@@ -368,7 +383,7 @@ bool UTatoolsPresetSubsystem::ExportPreset(const FString& Name, const FString& F
 	FString Json;
 	if (!Preset || !PresetToJson(*Preset, Json) || !FFileHelper::SaveStringToFile(Json, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		OutError = FString::Printf(TEXT("Could not write %s."), *FilePath);
+		OutError = FText::Format(LOCTEXT("MsgCouldNotWrite", "Could not write {0}."), FText::FromString(FilePath)).ToString();
 		return false;
 	}
 	return true;
@@ -379,7 +394,7 @@ bool UTatoolsPresetSubsystem::ImportFromDataTable(const UDataTable* Table, TArra
 	const UScriptStruct* RowStruct = Table ? Table->GetRowStruct() : nullptr;
 	if (!RowStruct)
 	{
-		OutError = TEXT("Pick a Data Table first.");
+		OutError = LOCTEXT("MsgPickADataTableFirst", "Pick a Data Table first.").ToString();
 		return false;
 	}
 
@@ -399,7 +414,7 @@ bool UTatoolsPresetSubsystem::ImportFromDataTable(const UDataTable* Table, TArra
 			Preset.SelectionSets.Reset();
 			if (!TatoolsPresets::ReadClassicSelectionSets(RowStruct, Row.Value, Preset.SelectionSets))
 			{
-				OutError = FString::Printf(TEXT("%s has the row type %s. Use a table with the TatoolsPickerPreset row type, or one from the classic picker."), *Table->GetName(), *RowStruct->GetName());
+				OutError = FText::Format(LOCTEXT("MsgHasTheRowTypeUseA", "{0} has the row type {1}. Use a table with the TatoolsPickerPreset row type, or one from the classic picker."), FText::FromString(Table->GetName()), FText::FromString(RowStruct->GetName())).ToString();
 				return false;
 			}
 			Preset.Name = TatoolsPresets::ReadString(RowStruct, Row.Value, TEXT("profileName"));
@@ -417,7 +432,7 @@ bool UTatoolsPresetSubsystem::ImportFromDataTable(const UDataTable* Table, TArra
 	}
 	if (OutNames.Num() == 0)
 	{
-		OutError = TEXT("The Data Table has no rows.");
+		OutError = LOCTEXT("MsgTheDataTableHasNoRows", "The Data Table has no rows.").ToString();
 		return false;
 	}
 	return true;
@@ -428,7 +443,7 @@ bool UTatoolsPresetSubsystem::ExportToDataTable(const FString& Name, UDataTable*
 	const FTatoolsPickerPreset* Preset = FindPreset(Name);
 	if (!Preset || !Table || Table->GetRowStruct() != FTatoolsPickerPreset::StaticStruct())
 	{
-		OutError = TEXT("Pick a Data Table that uses the TatoolsPickerPreset row type.");
+		OutError = LOCTEXT("MsgPickADataTableThatUses", "Pick a Data Table that uses the TatoolsPickerPreset row type.").ToString();
 		return false;
 	}
 	Table->Modify();
@@ -541,3 +556,5 @@ void UTatoolsPresetSubsystem::NotifyRigChanged(UControlRig* Rig, const FSoftObje
 	}
 	OnChanged.Broadcast();
 }
+
+#undef LOCTEXT_NAMESPACE

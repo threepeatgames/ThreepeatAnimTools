@@ -8,7 +8,19 @@
 
 #include "TatoolsPickerPreset.generated.h"
 
-/** One clickable shape on the picker. Selects one or more controls. */
+/** What a picker button does. */
+UENUM(BlueprintType)
+enum class ETatoolsButtonKind : uint8
+{
+	/** Selects its controls. */
+	Select,
+	/** Turns its controls on and off, for example an IK/FK switch. */
+	Toggle,
+	/** Drag to set the value of its controls, for example a finger curl. */
+	Slider
+};
+
+/** One shape on the picker. */
 USTRUCT(BlueprintType)
 struct THREEPEATANIMTOOLS_API FTatoolsPickerButton
 {
@@ -18,7 +30,22 @@ struct THREEPEATANIMTOOLS_API FTatoolsPickerButton
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools")
 	FString Label;
 
-	/** Controls this button selects. Names the current rig does not have are ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools")
+	ETatoolsButtonKind Kind = ETatoolsButtonKind::Select;
+
+	/** Value at the left end of a slider. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools", meta = (EditCondition = "Kind == ETatoolsButtonKind::Slider", EditConditionHides))
+	float Min = 0.f;
+
+	/** Value at the right end of a slider. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools", meta = (EditCondition = "Kind == ETatoolsButtonKind::Slider", EditConditionHides))
+	float Max = 1.f;
+
+	/** Page the button is on, for example Face. Leave empty for the main page. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools")
+	FString Page;
+
+	/** Controls this button selects or changes. Names the current rig does not have are ignored. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools")
 	TArray<FName> Controls;
 
@@ -100,6 +127,9 @@ struct THREEPEATANIMTOOLS_API FTatoolsPickerPreset : public FTableRowBase
 
 	/** Every control named by a button. */
 	TSet<FName> GetButtonControls() const;
+
+	/** The names of the extra pages, in the order their first buttons appear. The main page is not in it. */
+	TArray<FString> GetPages() const;
 };
 
 /** What is written to a .tatools.json file. */

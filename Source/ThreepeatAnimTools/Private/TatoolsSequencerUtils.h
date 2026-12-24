@@ -43,4 +43,7 @@ namespace TatoolsPrivate
 	 * Returns false when the selection does not point at exactly one rig, so callers can keep what they have.
 	 */
 	bool GetSelectedRig(const TArray<FRigInfo>& Rigs, FRigInfo& OutRig);
+
+	/** "hand_l_ik_ctrl" to "hand_r_ik_ctrl" and back. Returns the same name when it has no side. */
+	FName MirrorName(const FName& Name);
 }

@@ -23,6 +23,8 @@
 #include "TextureResource.h"
 #include "UnrealClient.h"
 
+#define LOCTEXT_NAMESPACE "TatoolsRigSnapshot"
+
 namespace TatoolsPrivate
 {
 	/** Longest side of a stored picture. Keeps preset files around a megabyte. */
@@ -41,14 +43,14 @@ namespace TatoolsPrivate
 	}
 
 	/** Scales a picture down if needed, stores it, and fits it into the preset's background area. */
-	static bool StoreScaledPicture(int32 Width, int32 Height, TArray<FColor> Pixels, FTatoolsPickerPreset& Preset, FString& OutError)
+	static bool StoreScaledPicture(int32 Width, int32 Height, TArray<FColor> Pixels, FTatoolsPickerPreset& Preset, FString& OutError, int32 MaxSize = MaxPictureSize)
 	{
 		if (Width <= 0 || Height <= 0 || Pixels.Num() != Width * Height)
 		{
-			OutError = TEXT("The picture is empty.");
+			OutError = LOCTEXT("MsgThePictureIsEmpty", "The picture is empty.").ToString();
 			return false;
 		}
-		const double Scale = FMath::Min(1.0, double(MaxPictureSize) / FMath::Max(Width, Height));
+		const double Scale = FMath::Min(1.0, double(MaxSize) / FMath::Max(Width, Height));
 		if (Scale < 1.0)
 		{
 			const int32 NewWidth = FMath::Max(1, FMath::RoundToInt32(Width * Scale));
@@ -66,7 +68,7 @@ namespace TatoolsPrivate
 		}
 		if (!StorePicture(Width, Height, Pixels, Preset))
 		{
-			OutError = TEXT("The picture could not be compressed.");
+			OutError = LOCTEXT("MsgThePictureCouldNotBeCompressed", "The picture could not be compressed.").ToString();
 			return false;
 		}
 		// Keep the picture's shape inside the area the old background used.
@@ -258,7 +260,7 @@ namespace TatoolsPrivate
 		const bool bRead = Resource && Resource->ReadPixels(OutPixels) && OutPixels.Num() == View.Width * View.Height;
 		if (!bRead)
 		{
-			OutError = TEXT("The picture could not be rendered.");
+			OutError = LOCTEXT("MsgThePictureCouldNotBeRendered", "The picture could not be rendered.").ToString();
 		}
 		for (FColor& Pixel : OutPixels)
 		{
@@ -278,7 +280,8 @@ namespace TatoolsPrivate
 	static void PlaceButtons(const URigHierarchy& Hierarchy, const FView& View, FTatoolsPickerPreset& Preset)
 	{
 		using namespace TatoolsCore;
-		Preset.Buttons.Reset();
+		// Buttons on other pages, and toggles and sliders, were made by hand. Keep them.
+		Preset.Buttons.RemoveAll([](const FTatoolsPickerButton& Button) { return Button.Page.IsEmpty() && Button.Kind == ETatoolsButtonKind::Select; });
 
 		TArray<FTatoolsPickerButton> BodyButtons;
 		std::vector<FLayoutBox> Boxes;
@@ -351,7 +354,7 @@ namespace TatoolsPrivate
 		const URigHierarchy* Hierarchy = Rig.Rig.IsValid() ? Rig.Rig->GetHierarchy() : nullptr;
 		if (!Mesh || !Hierarchy)
 		{
-			OutError = TEXT("Select a character that has a Control Rig in the open Level Sequence.");
+			OutError = LOCTEXT("MsgSelectACharacterThatHasA", "Select a character that has a Control Rig in the open Level Sequence.").ToString();
 			return false;
 		}
 
@@ -389,7 +392,7 @@ namespace TatoolsPrivate
 		}
 		if (!StorePicture(Width, Height, Pixels, Result))
 		{
-			OutError = TEXT("The picture could not be compressed.");
+			OutError = LOCTEXT("MsgThePictureCouldNotBeCompressed", "The picture could not be compressed.").ToString();
 			return false;
 		}
 		if (Options.bPlaceButtons)
@@ -400,16 +403,32 @@ namespace TatoolsPrivate
 		return true;
 	}
 
-	bool TakeViewportSnapshot(FTatoolsPickerPreset& Preset, FString& OutError)
+	static bool PhotographViewport(FTatoolsPickerPreset& Preset, FString& OutError, int32 MaxSize)
 	{
 		FViewport* Viewport = GEditor ? GEditor->GetActiveViewport() : nullptr;
 		TArray<FColor> Pixels;
 		if (!Viewport || !Viewport->ReadPixels(Pixels))
 		{
-			OutError = TEXT("There is no level viewport to photograph.");
+			OutError = LOCTEXT("MsgThereIsNoLevelViewportTo", "There is no level viewport to photograph.").ToString();
 			return false;
 		}
-		return StoreScaledPicture(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, MoveTemp(Pixels), Preset, OutError);
+		return StoreScaledPicture(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, MoveTemp(Pixels), Preset, OutError, MaxSize);
+	}
+
+	bool TakeViewportSnapshot(FTatoolsPickerPreset& Preset, FString& OutError)
+	{
+		return PhotographViewport(Preset, OutError, MaxPictureSize);
+	}
+
+	bool TakeThumbnail(FString& OutPng, FString& OutError)
+	{
+		FTatoolsPickerPreset Picture;
+		if (!PhotographViewport(Picture, OutError, 192))
+		{
+			return false;
+		}
+		OutPng = Picture.BackgroundPng;
+		return true;
 	}
 
 	bool LoadBackgroundFile(const FString& FilePath, FTatoolsPickerPreset& Preset, FString& OutError)
@@ -417,7 +436,7 @@ namespace TatoolsPrivate
 		FImage Image;
 		if (!FImageUtils::LoadImage(*FilePath, Image))
 		{
-			OutError = FString::Printf(TEXT("Could not read %s as a picture."), *FilePath);
+			OutError = FText::Format(LOCTEXT("MsgCouldNotReadAsAPicture", "Could not read {0} as a picture."), FText::FromString(FilePath)).ToString();
 			return false;
 		}
 		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
@@ -426,3 +445,5 @@ namespace TatoolsPrivate
 		return StoreScaledPicture(Image.SizeX, Image.SizeY, MoveTemp(Pixels), Preset, OutError);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -2,6 +2,7 @@
 //   g++ -std=c++17 -Wall -Wextra -Werror Tests/core_tests.cpp -o core_tests && ./core_tests
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLayout.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLoopMath.h"
+#include "../Source/ThreepeatAnimTools/Private/Core/TatoolsMotionMath.h"
 
 #include <cstdio>
 
@@ -174,6 +175,143 @@ static void TestLayout()
 	CHECK(Overlaps == 0);
 }
 
+static void TestSmooth()
+{
+	// A 1 Hz movement with 14 Hz shaking at 60 fps, filtered at 6 Hz.
+	std::vector<double> X, Clean;
+	for (int I = 0; I <= 180; ++I)
+	{
+		const double T = I / 60.0;
+		Clean.push_back(20.0 * std::sin(2.0 * Pi * T) + 15.0 * T);
+		X.push_back(Clean.back() + 1.0 * std::sin(2.0 * Pi * 14.0 * T));
+	}
+	std::vector<double> Y = X;
+	SmoothSeries(Y, 6.0, 60.0);
+	double ErrorBefore = 0.0, ErrorAfter = 0.0;
+	for (size_t I = 0; I < X.size(); ++I)
+	{
+		ErrorBefore += std::fabs(X[I] - Clean[I]);
+		ErrorAfter += std::fabs(Y[I] - Clean[I]);
+	}
+	CHECK(ErrorAfter < 0.15 * ErrorBefore); // the shaking goes, and the movement is neither delayed nor flattened
+	NEAR(Y.front(), X.front(), 0.3);
+	NEAR(Y.back(), X.back(), 0.3);
+
+	std::vector<double> Line;
+	for (int I = 0; I < 40; ++I) Line.push_back(3.0 * I + 7.0);
+	const std::vector<double> LineBefore = Line;
+	SmoothSeries(Line, 5.0, 30.0);
+	for (size_t I = 0; I < Line.size(); ++I) NEAR(Line[I], LineBefore[I], 0.05);
+	SmoothSeries(Line, 100.0, 30.0); // above what the samples hold: no change and no blow-up
+	NEAR(Line[20], LineBefore[20], 0.05);
+
+	std::vector<FQuat4> Q;
+	for (int I = 0; I < 90; ++I)
+	{
+		FQuat4 R = FromRotationVector({ 0.0, 0.0, I * 0.05 + 0.02 * ((I % 2) ? 1.0 : -1.0) });
+		if (I % 3 == 0) R = { -R.X, -R.Y, -R.Z, -R.W }; // the same rotation with the other sign
+		Q.push_back(R);
+	}
+	SmoothSeries(Q, 4.0, 30.0);
+	for (int I = 10; I < 80; ++I) NEAR(ToRotationVector(Mul(Q[size_t(I)], Inverse(Q[size_t(I - 1)]))).Z, 0.05, 0.005);
+}
+
+static void TestFootLock()
+{
+	// Two steps: planted with a slow slide, then a swing.
+	std::vector<FVec3> P;
+	double X = 0.0;
+	for (int Step = 0; Step < 2; ++Step)
+	{
+		for (int I = 0; I < 15; ++I) { P.push_back({ X, 2.0, 0.1 * (I % 2) }); X += 0.2; }
+		for (int I = 0; I < 15; ++I) { const double T = (I + 1) / 16.0; P.push_back({ X + 60.0 * T, 2.0, 15.0 * std::sin(Pi * T) }); }
+		X += 60.0;
+	}
+	const std::vector<FContact> C = FindContacts(P, 30.0, FContactOptions());
+	CHECK(C.size() == 2);
+	if (C.size() != 2) return;
+	CHECK(C[0].First == 0 && C[0].Last >= 12 && C[0].Last <= 15);
+	const std::vector<FVec3> O = LockOffsets(P, C, 6.0);
+	for (const FContact& Contact : C)
+	{
+		for (int I = Contact.First; I <= Contact.Last; ++I)
+		{
+			NEAR(P[size_t(I)].X + O[size_t(I)].X, P[size_t(Contact.First)].X + O[size_t(Contact.First)].X, 1e-9);
+		}
+	}
+	NEAR(O[22].X, 0.0, 1e-9); // the middle of the swing is as animated
+	double Worst = 0.0;
+	for (size_t I = 1; I < P.size(); ++I)
+	{
+		Worst = std::max(Worst, std::fabs((O[I].X - O[I - 1].X)));
+	}
+	CHECK(Worst < 3.0); // no pops where a hold starts or ends
+	CHECK(FindContacts({}, 30.0, FContactOptions()).empty());
+}
+
+static void TestLineUp()
+{
+	const FQuat4 Lean = FromRotationVector({ 0.3, 0.1, 0.0 });
+	const FQuat4 ClipRot = Mul(FromRotationVector({ 0.0, 0.0, 0.4 }), Lean);
+	const FQuat4 Wanted = Mul(FromRotationVector({ 0.0, 0.0, -2.0 }), Lean);
+	const FPlacement Place = LineUp({ 120.0, -40.0, 95.0 }, ClipRot, { 10.0, 20.0, 90.0 }, Wanted);
+	NEAR(std::cos(Place.Yaw), std::cos(-2.4), 1e-9);
+	NEAR(std::sin(Place.Yaw), std::sin(-2.4), 1e-9);
+	const FVec3 Hips = Place.Apply({ 120.0, -40.0, 95.0 });
+	NEAR(Hips.X, 10.0, 1e-9);
+	NEAR(Hips.Y, 20.0, 1e-9);
+	NEAR(Hips.Z, 95.0, 1e-9); // height belongs to the clip
+}
+
+static FVec3 Turn(const FQuat4& Q, const FVec3& V)
+{
+	const FQuat4 R = Mul(Mul(Q, { V.X, V.Y, V.Z, 0.0 }), Inverse(Q));
+	return { R.X, R.Y, R.Z };
+}
+
+static FMat3 ToFrame(const FQuat4& Q, double Sign)
+{
+	FMat3 M;
+	M.Axis[0] = Turn(Q, { Sign, 0, 0 });
+	M.Axis[1] = Turn(Q, { 0, Sign, 0 });
+	M.Axis[2] = Turn(Q, { 0, 0, Sign });
+	return M;
+}
+
+static void TestMirror()
+{
+	// Two rest frames that are not mirror images, the second also with negative scale, as some rigs have.
+	const FQuat4 A = FromRotationVector({ 0.3, -0.8, 1.1 }), B = FromRotationVector({ -1.0, 0.2, 0.6 });
+	for (double Sign : { 1.0, -1.0 })
+	{
+		const FMat3 FA = ToFrame(A, 1.0), FB = ToFrame(B, Sign);
+		const FMirrorMap Map = FMirrorMap::Make(FA, FB, 0);
+		const FMirrorMap Back = FMirrorMap::Make(FB, FA, 0);
+		const FQuat4 Q = FromRotationVector({ 0.5, 0.4, -0.7 });
+		const FVec3 V = { 3.0, -2.0, 5.0 };
+
+		// The offset, seen in the character's space, must be the mirror image.
+		auto ToWorld = [](const FMat3& F, const FVec3& P) { return FVec3{
+			F.Axis[0].X * P.X + F.Axis[1].X * P.Y + F.Axis[2].X * P.Z,
+			F.Axis[0].Y * P.X + F.Axis[1].Y * P.Y + F.Axis[2].Y * P.Z,
+			F.Axis[0].Z * P.X + F.Axis[1].Z * P.Y + F.Axis[2].Z * P.Z }; };
+		const FVec3 W = ToWorld(FA, V), WM = ToWorld(FB, Map.Vector(V));
+		NEAR(WM.X, -W.X, 1e-9);
+		NEAR(WM.Y, W.Y, 1e-9);
+		NEAR(WM.Z, W.Z, 1e-9);
+
+		// Rotating then mirroring equals mirroring then rotating.
+		const FVec3 R1 = Map.Vector(Turn(Q, V)), R2 = Turn(Map.Rotation(Q), Map.Vector(V));
+		NEAR(R1.X, R2.X, 1e-9);
+		NEAR(R1.Y, R2.Y, 1e-9);
+		NEAR(R1.Z, R2.Z, 1e-9);
+
+		// Twice is the original.
+		NEAR(Back.Vector(Map.Vector(V)).Y, V.Y, 1e-9);
+		NEAR(Back.Rotation(Map.Rotation(Q)).Z, Q.Z, 1e-9);
+	}
+}
+
 int main()
 {
 	TestInertialOffset();
@@ -183,6 +321,10 @@ int main()
 	TestEuler();
 	TestFindLoop();
 	TestLayout();
+	TestSmooth();
+	TestFootLock();
+	TestLineUp();
+	TestMirror();
 	if (Failures) std::printf("%d checks failed\n", Failures); else std::printf("all core tests passed\n");
 	return Failures ? 1 : 0;
 }

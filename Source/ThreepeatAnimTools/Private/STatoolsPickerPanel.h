@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "STatoolsPickerCanvas.h"
+#include "ScopedTransaction.h"
 #include "TatoolsPickerPreset.h"
+#include "TatoolsPoseLibrary.h"
 #include "TatoolsPresetSubsystem.h"
 #include "TatoolsRigSnapshot.h"
 #include "TatoolsSequencerUtils.h"
@@ -34,14 +36,23 @@ private:
 	TSharedRef<SWidget> MakeEditPanel();
 	TSharedRef<SWidget> MakeLoopPanel();
 	TSharedRef<SWidget> MakeInsertPanel();
+	TSharedRef<SWidget> MakePosePanel();
+	TSharedRef<SWidget> MakeCleanUpPanel();
+	TSharedRef<SWidget> MakeBatchPanel();
 	TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
 	TSharedRef<IStructureDetailsView> MakeDetails(const TSharedRef<FStructOnScope>& Data);
 	void RebuildSelectionSets();
+	void RebuildPages();
+	void RebuildPoses();
 
 	// Rig
 	EActiveTimerReturnType UpdateRig(double, float);
 	void SelectControls(const TArray<FName>& Controls, ETatoolsSelectMode Mode);
 	void MirrorSelection();
+	void SetControlValues(const TArray<FName>& Controls, float Value, bool bFinished);
+	void MirrorPose();
+	void SavePose();
+	void ProcessClips();
 	FText GetStatusText() const;
 
 	// Preset
@@ -85,4 +96,22 @@ private:
 	TSharedPtr<FStructOnScope> LoopData;
 	TSharedPtr<FStructOnScope> InsertData;
 	FSoftObjectPath ClipPath;
+
+	/** A saved pose with the picture for its tile. The brush needs a fixed address while Slate draws it. */
+	struct FPoseTile
+	{
+		FTatoolsPose Pose;
+		TStrongObjectPtr<UTexture2D> Texture;
+		FSlateBrush Brush;
+	};
+	TArray<TSharedRef<FPoseTile>> PoseTiles;
+	TSharedPtr<SWrapBox> PoseBox;
+	TSharedPtr<SWrapBox> PageBox;
+	FTatoolsPose CopiedPose;
+	FString PoseName;
+	TSharedPtr<FStructOnScope> FootData;
+	TSharedPtr<FStructOnScope> BatchData;
+	float SmoothCutoffHz = 8.f;
+	/** Open while a slider is dragged, so one drag is one undo step. */
+	TUniquePtr<FScopedTransaction> SliderTransaction;
 };
