@@ -17,3 +17,4 @@ Notes:
 
 - Mirroring pairs controls by name: `_l_` with `_r_`, and Left with Right. It reads each control's rest position on the rig, so the two sides may point different ways.
 - IK/FK switching needs a rig with a Backwards Solve, and a switch named like `arm_l_fk_ik_switch`.
+- Poses do not include on/off switches. If a limb was in IK when you copied and is in FK when you paste, switch it first.
