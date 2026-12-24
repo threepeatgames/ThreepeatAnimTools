@@ -4,16 +4,17 @@ Tatools is developed on `main` only and built for every engine listed in
 [`Scripts/engines.json`](../Scripts/engines.json). There are no per-engine branches any more;
 the old `ue54`/`ue55`/`ue56` branches and `REL2_0_1_UE5x` tags are kept for history.
 
-## Supporting a new engine version (e.g. 5.9)
+## Supporting a new engine version (e.g. 5.10)
 
-1. Install the engine with the Epic Games Launcher on the build PC.
+1. Install the engine with the Epic Games Launcher on the build PC, and the Visual Studio version its
+   release notes ask for (UE 5.9 needs Visual Studio 2022 17.14 or newer; Epic recommends 2026).
 2. Add it to `Scripts/engines.json`.
-3. Build it once by hand: `.\Scripts\Package.ps1 -EngineVersion 5.9`
+3. Build it once by hand: `.\Scripts\Package.ps1 -EngineVersion 5.10`
 4. If it does not compile, fix the code on `main`. Where the engine API changed, keep both
    versions working with the macro in `Source/ThreepeatAnimTools/Private/TatoolsCompat.h`:
 
    ```cpp
-   #if TATOOLS_UE_AT_LEAST(5, 9)
+   #if TATOOLS_UE_AT_LEAST(5, 10)
        NewApi();
    #else
        OldApi();
@@ -55,7 +56,7 @@ publisher portal, selecting the matching engine version.
 ### Building by hand, without GitHub Actions
 
 ```powershell
-foreach ($e in '5.6','5.7','5.8') { .\Scripts\Package.ps1 -EngineVersion $e }
+foreach ($e in '5.6','5.7','5.8','5.9') { .\Scripts\Package.ps1 -EngineVersion $e }
 ```
 
 Zips appear in `Build\`. Add `-StrictIncludes` to also catch missing `#include`s (slower).

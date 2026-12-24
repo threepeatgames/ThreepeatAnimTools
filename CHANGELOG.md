@@ -18,7 +18,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. Clips for another skeleton go through an IK Retargeter.
 - Both pickers can be opened from the Tools menu.
 - Preset, loop and insert functions are available to Blueprints and Python.
-- One release now covers every supported engine (see `Scripts/engines.json`), built automatically when a `v*` tag is pushed.
+- One release now covers every supported engine, UE 5.6 to 5.9 (see `Scripts/engines.json`), built automatically when a `v*` tag is pushed.
 - Make Hold: the overshoot option now works. It springs past the held value using the curve's incoming velocity, then settles (experimental).
 - `LogTatools` log category. Run `Log LogTatools Verbose` in the console to see debug output.
 
