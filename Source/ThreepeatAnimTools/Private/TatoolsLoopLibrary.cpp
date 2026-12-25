@@ -1350,8 +1350,10 @@ namespace TatoolsLoop
 			for (int32 Index = 0; Index < World.Num(); ++Index)
 			{
 				const FVec3 Before = Sample3(Channels.Rotation, Take.Times[Index]);
-				const FQuat Turned = FQuat(FVector::UpVector, Turns[size_t(Index)]) * World[Index].GetRotation();
-				const FRotator Local = (Parent[Index].GetRotation().Inverse() * Turned).Rotator();
+				FTransform Turned = World[Index];
+				Turned.SetRotation(FQuat(FVector::UpVector, Turns[size_t(Index)]) * World[Index].GetRotation());
+				// Controls on the right side can be mirrored, and Inverse() is wrong for a mirrored parent.
+				const FRotator Local = Turned.GetRelativeTransform(Parent[Index]).Rotator();
 				// Stay on the same turn as the keys, so that the curves do not jump.
 				const FVec3 After = NearestEuler({ Local.Roll, Local.Pitch, Local.Yaw }, Before);
 				Offsets.Add(FVector(After.X - Before.X, After.Y - Before.Y, After.Z - Before.Z));
