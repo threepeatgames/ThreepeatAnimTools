@@ -38,7 +38,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 
 ### Fixed
 - The plugin now turns on the plugins the picker depends on (Control Rig, Sequencer Scripting, Python, Editor Scripting Utilities). Without them the classic picker could fail to load.
-- Every finger control can be selected in the new picker, including `middle_01_r_ctrl` (#12). The classic picker still has that bug.
+- Every finger control can be selected in the new picker, including `middle_01_r_ctrl` (#12). In the classic picker, `middle_01_r_ctrl` and `indextoe_02_r_ctrl` select their control again.
 - Picker buttons (Align to Key, Shift Keys) no longer change the default settings shown in the Curve Editor's filter panel.
 - Shift Keys to Playhead no longer crashes in curve editors without a timeline, and is greyed out there.
 - Applying a filter from the picker no longer stops the editor if the Sequencer has no curve editor.
