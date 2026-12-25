@@ -38,8 +38,20 @@ Known limits:
 
 ## Clean up
 
+**Clean up take** runs the tools below in one go, with the settings shown there: smooth the keys, match the travel to the steps, lock planted feet, then reduce keys. It works on the whole rig, whatever is selected, over the selection range (I and O in Sequencer) or the playback range. A message tells you what each step did. Steps that do not apply are skipped and it says why, for example when the legs use FK. If a step goes wrong, no key changes. One Ctrl+Z takes it all back.
+
+From Python:
+
+```python
+import unreal
+settings = unreal.TatoolsCleanUpSettings()
+settings.smooth_cutoff_hz = 8.0
+print(unreal.TatoolsLoopLibrary.clean_up_take(settings))
+```
+
 - **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still in the scene, also when the root control carries the character forward. It works on the IK foot controls, so the legs must be in IK. Tatools tells you if one is not. Run it before taking the travel out of a loop.
-  - With *Find Limits* on, Tatools works out from the clip how planted feet move. Retargeted characters often travel further than their legs step, so that every planted foot slides. Tatools then tells you how much. On such clips the held feet can stretch the legs, so check the knees.
+  - With *Find Limits* on, Tatools works out from the clip how planted feet move. Retargeted characters often travel further than their legs step, so that every planted foot slides. Tatools then tells you how much.
+  - With *Match Travel* on as well, such a character is first made to travel as far as its legs step, so that holding the feet does not stretch the legs. Only the controls that carry it change: the root, or the hips, feet and hands together. The start, the direction and the height stay the same. Keys after the range move along, so the character does not jump there. Clips with little sliding, and clips on the spot, are left alone. If the character has to end up at an exact place, turn this off and check the knees.
   - Turn *Find Limits* off to set *Max Speed* and *Max Height* yourself, for example if it finds too few steps.
 - **Smooth keys in Sequencer** removes shaking faster than the number you set. 8 Hz suits most takes. Lower values also soften fast moves. With controls selected, only those change.
 - **Make smooth copy of clip** does the same to a copy of the picked Anim Sequence, ending in `_Smooth`.
