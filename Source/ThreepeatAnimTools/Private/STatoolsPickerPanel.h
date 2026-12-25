@@ -37,6 +37,7 @@ private:
 	TSharedRef<SWidget> MakeLoopPanel();
 	TSharedRef<SWidget> MakeInsertPanel();
 	TSharedRef<SWidget> MakePosePanel();
+	TSharedRef<SWidget> MakeBlockingPanel();
 	TSharedRef<SWidget> MakeCleanUpPanel();
 	TSharedRef<SWidget> MakeBatchPanel();
 	TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
@@ -109,6 +110,7 @@ private:
 	TSharedPtr<SWrapBox> PageBox;
 	FTatoolsPose CopiedPose;
 	FString PoseName;
+	TSharedPtr<FStructOnScope> BlockingData;
 	TSharedPtr<FStructOnScope> FootData;
 	TSharedPtr<FStructOnScope> BatchData;
 	float SmoothCutoffHz = 8.f;
