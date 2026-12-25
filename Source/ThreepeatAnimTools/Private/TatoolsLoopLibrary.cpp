@@ -913,8 +913,11 @@ namespace TatoolsLoop
 		return false;
 	}
 
-	/** A temporary copy of the clip with the whole skeleton moved by its root bone. Sizes stay as they are. */
-	static UAnimSequence* MoveClip(UAnimSequence* Clip, const FTransform& Move)
+	/**
+	 * A temporary copy of the clip with the whole skeleton moved by its root bone. Sizes stay as they are. With more
+	 * than one move, they are spread evenly over the clip.
+	 */
+	static UAnimSequence* MoveClip(UAnimSequence* Clip, TConstArrayView<FTransform> Moves)
 	{
 		const FReferenceSkeleton& Ref = Clip->GetSkeleton()->GetReferenceSkeleton();
 		UAnimSequence* Result = DuplicateObject<UAnimSequence>(Clip, GetTransientPackage());
@@ -936,8 +939,13 @@ namespace TatoolsLoop
 		}
 		TArray<FVector> Positions, Scales;
 		TArray<FQuat> Rotations;
-		for (const FTransform& Key : Keys)
+		for (int32 Index = 0; Index < Keys.Num(); ++Index)
 		{
+			const FTransform& Key = Keys[Index];
+			const double At = double(Index) / FMath::Max(1, Keys.Num() - 1) * (Moves.Num() - 1);
+			const int32 First = FMath::FloorToInt32(At);
+			FTransform Move;
+			Move.Blend(Moves[First], Moves[FMath::Min(First + 1, Moves.Num() - 1)], float(At - First));
 			Positions.Add(Move.TransformPosition(Key.GetLocation()));
 			Rotations.Add(Move.GetRotation() * Key.GetRotation());
 			Scales.Add(Key.GetScale3D());
@@ -989,7 +997,79 @@ namespace TatoolsLoop
 		From.SetLocation(Now.Hips.GetLocation());
 		To.SetLocation(Wanted.Hips.GetLocation());
 		const FPlacement Placement = LineUp(From, To);
-		return MoveClip(Clip, FTransform(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0)));
+		return MoveClip(Clip, { FTransform(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0)) });
+	}
+
+	/** How far the character would have to travel to get from the pose in Wanted to the one at Seam, in centimeters. */
+	static double GetGap(const TMap<FName, FControlChannels>& Controls, const FSnapshot& Wanted, FFrameNumber Seam)
+	{
+		double Gap = 0.0;
+		for (const TPair<FName, FControlChannels>& Pair : Controls)
+		{
+			const TArray<TOptional<FVector2D>>* Targets = Wanted.Values.Find(Pair.Key);
+			FVector Away = FVector::ZeroVector;
+			for (int32 Axis = 0; Targets && Axis < 3; ++Axis)
+			{
+				if (Pair.Value.Location[Axis] && (*Targets)[Axis].IsSet())
+				{
+					Away[Axis] = Sample(Pair.Value.Location[Axis], Seam) - (*Targets)[Axis]->X;
+				}
+			}
+			Gap = FMath::Max(Gap, Away.Size());
+		}
+		return Gap;
+	}
+
+	/**
+	 * Keeps the old animation up to the frame before the clip (Direction 1) or from the frame after it (-1), and jumps
+	 * straight to the clip. Old was taken at Seam, with the frame on the old side as its previous time.
+	 */
+	static void CutSeam(TMap<FName, FControlChannels>& Controls, const FSnapshot& Old, FFrameNumber Seam, int32 Direction, FFrameNumber Step)
+	{
+		const FFrameNumber Outside = Seam - Frames(Step, Direction);
+		auto Cut = [&](FMovieSceneFloatChannel* Channel, const TOptional<FVector2D>& Target)
+		{
+			if (!Channel || !Target.IsSet())
+			{
+				return;
+			}
+			auto Data = Channel->GetData();
+			if (const int32 Last = Data.FindKey(Seam); Direction < 0 && Last != INDEX_NONE)
+			{
+				Data.GetValues()[Last].InterpMode = RCIM_Constant;
+			}
+			if (const int32 Existing = Data.FindKey(Outside); Existing != INDEX_NONE)
+			{
+				if (Direction > 0)
+				{
+					Data.GetValues()[Existing].InterpMode = RCIM_Constant;
+				}
+				return;
+			}
+			// With the slope the curve already had here, the new key doesn't change its shape.
+			FMovieSceneFloatValue Key(float(2.0 * Target->X - Target->Y));
+			Key.InterpMode = Direction > 0 ? RCIM_Constant : RCIM_Cubic;
+			Key.TangentMode = RCTM_User;
+			Key.Tangent.ArriveTangent = Key.Tangent.LeaveTangent = float((Target->Y - Target->X) / (Direction * Step.Value));
+			Data.AddKey(Outside, Key);
+		};
+		for (TPair<FName, FControlChannels>& Pair : Controls)
+		{
+			const TArray<TOptional<FVector2D>>* Targets = Old.Values.Find(Pair.Key);
+			if (!Targets || Targets->Num() != 6 + Pair.Value.Other.Num())
+			{
+				continue;
+			}
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				Cut(Pair.Value.Location[Axis], (*Targets)[Axis]);
+				Cut(Pair.Value.Rotation[Axis], (*Targets)[3 + Axis]);
+			}
+			for (int32 Index = 0; Index < Pair.Value.Other.Num(); ++Index)
+			{
+				Cut(Pair.Value.Other[Index], (*Targets)[6 + Index]);
+			}
+		}
 	}
 
 	/** Where in the level the clip's origin was when it was recorded. Tatools Studio saves this with the clip. */
@@ -1074,8 +1154,23 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	}
 	else if (bKnowsPlace)
 	{
-		// The rig works in the character's space, so a character that is not at the origin has to be taken out.
-		UAnimSequence* Placed = MoveClip(Clip, RecordedPlace.GetRelativeTransform(MeshComponent->GetComponentTransform()));
+		// The rig works in the character's space. Take that out on every frame, because the character itself can be
+		// animated too.
+		TArray<FFrameNumber> Times;
+		for (int32 Frame = 0; Frame <= NumFrames; ++Frame)
+		{
+			Times.Add(Start + Frames(Step, Frame));
+		}
+		TArray<FTransform> Moves = UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTransforms(Section->GetTypedOuter<ULevelSequence>(), MeshComponent, Times, EMovieSceneTimeUnit::TickResolution);
+		if (Moves.Num() != Times.Num())
+		{
+			Moves = { MeshComponent->GetComponentTransform() };
+		}
+		for (FTransform& Move : Moves)
+		{
+			Move = RecordedPlace.GetRelativeTransform(Move);
+		}
+		UAnimSequence* Placed = MoveClip(Clip, Moves);
 		if (!Placed)
 		{
 			OutMessage = LOCTEXT("MsgCouldNotMoveTheClip", "The clip could not be moved to the place where it was recorded.").ToString();
@@ -1112,13 +1207,30 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 
 	const int32 BlendFrames = FMath::Min(FMath::RoundToInt32(Settings.BlendSeconds * Sequencer->GetFocusedDisplayRate().AsDecimal()), NumFrames / 2);
 	Controls = GetControlChannels(Section, TSet<FName>()); // Baking can rebuild the channels.
-	if (BlendFrames > 0 && bKeysBefore)
+	// A clip that goes back to its place can be far from the pose before it. Blending would send the character gliding
+	// across the level, so jump there.
+	constexpr double MaxGap = 50.0;
+	bool bBlended = false, bCut = false;
+	const auto Join = [&](const FSnapshot& Old, FFrameNumber Seam, int32 Direction)
 	{
-		BlendSeam(Controls, Before, Start, 1, Step, BlendFrames);
+		if (bKnowsPlace && GetGap(Controls, Old, Seam) > MaxGap)
+		{
+			CutSeam(Controls, Old, Seam, Direction, Step);
+			bCut = true;
+		}
+		else if (BlendFrames > 0)
+		{
+			BlendSeam(Controls, Old, Seam, Direction, Step, BlendFrames);
+			bBlended = true;
+		}
+	};
+	if (bKeysBefore)
+	{
+		Join(Before, Start, 1);
 	}
-	if (BlendFrames > 0 && bKeysAfter)
+	if (bKeysAfter)
 	{
-		BlendSeam(Controls, After, End, -1, Step, BlendFrames);
+		Join(After, End, -1);
 	}
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
@@ -1127,7 +1239,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	{
 		Rig.Rig->SelectControl(Control, true);
 	}
-	OutMessage = FText::Format(LOCTEXT("MsgPutOnFramesFromThePlayhead", "Put {0} on {1}: {2} frames from the playhead{3}."), FText::FromString(ClipName), FText::FromString(Rig.GetLabel()), FText::AsNumber(NumFrames), BlendFrames > 0 && (bKeysBefore || bKeysAfter) ? LOCTEXT("MsgBlendedWithTheKeysAroundIt", ", blended with the keys around it") : FText::GetEmpty()).ToString();
+	OutMessage = FText::Format(LOCTEXT("MsgPutOnFramesFromThePlayhead", "Put {0} on {1}: {2} frames from the playhead{3}."), FText::FromString(ClipName), FText::FromString(Rig.GetLabel()), FText::AsNumber(NumFrames), bBlended ? LOCTEXT("MsgBlendedWithTheKeysAroundIt", ", blended with the keys around it") : FText::GetEmpty()).ToString();
 	if (Settings.bStartAtCharacter && !bPlaced)
 	{
 		OutMessage += LOCTEXT("MsgItPlaysWhereItWasRecorded", " It plays where it was recorded, because no bone named pelvis or hips was found.").ToString();
@@ -1135,6 +1247,10 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	if (bKnowsPlace)
 	{
 		OutMessage += LOCTEXT("MsgItPlaysAtItsPlace", " It plays at the place in the level where it was recorded.").ToString();
+	}
+	if (bCut)
+	{
+		OutMessage += LOCTEXT("MsgItJumpsThere", " That is far from the keys around it, so the character jumps there instead of blending.").ToString();
 	}
 	return true;
 }

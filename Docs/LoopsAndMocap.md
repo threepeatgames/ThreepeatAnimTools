@@ -29,7 +29,7 @@ Meshcapade's capture is now Epic's *MetaHuman Animator Markerless Motion Capture
 
 The clip replaces the rig's keys for its length and blends with the keys before and after it. Keys land on whole frames, also when the clip has another frame rate than the sequence.
 
-With *Start At Character* on, the clip starts where the character's hips are and faces the same way. The root bone gives the direction when it moves with the character, and the hips do when it stays at the origin, as in raw mocap. Turn it off to play the clip where it was recorded: a clip recorded with Tatools Studio goes back to its place in the level, even when the character stands somewhere else. Other clips start from the character's own origin. The height is kept either way.
+With *Start At Character* on, the clip starts where the character's hips are and faces the same way. The root bone gives the direction when it moves with the character, and the hips do when it stays at the origin, as in raw mocap. Turn it off to play the clip where it was recorded: a clip recorded with Tatools Studio goes back to its place in the level, even when the character stands somewhere else or moves. When that is more than 50 cm from the keys around it, the character jumps there, because a blend would look like gliding. Other clips start from the character's own origin. The height is kept either way.
 
 Known limits:
 
