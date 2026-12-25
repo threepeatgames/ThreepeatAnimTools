@@ -299,6 +299,58 @@ namespace TatoolsCore
 		return Result;
 	}
 
+	/** The path that a velocity at each frame adds up to. Starts at zero. */
+	inline std::vector<FVec3> PathOf(const std::vector<FVec3>& Velocity, double FramesPerSecond)
+	{
+		std::vector<FVec3> Path(Velocity.size());
+		for (size_t I = 1; I < Velocity.size(); ++I)
+		{
+			const FVec3& A = Velocity[I - 1];
+			const FVec3& B = Velocity[I];
+			const FVec3& From = Path[I - 1];
+			const double Scale = 0.5 / FramesPerSecond;
+			Path[I] = { From.X + (A.X + B.X) * Scale, From.Y + (A.Y + B.Y) * Scale, From.Z + (A.Z + B.Z) * Scale };
+		}
+		return Path;
+	}
+
+	/**
+	 * What to add to each frame so that the character travels as far as its legs step, and planted feet stay put.
+	 * Moves the whole character, so the pose does not change. Starts at zero, and is empty when the steps are clean.
+	 */
+	inline std::vector<FVec3> MatchTravel(const FContactFit& Fit, double FramesPerSecond)
+	{
+		std::vector<FVec3> Offsets = PathOf(Fit.Drift, FramesPerSecond);
+		for (FVec3& Offset : Offsets)
+		{
+			Offset = { -Offset.X, -Offset.Y, 0.0 };
+		}
+		return Offsets;
+	}
+
+	/** How much of a path over the ground goes along with Travel: 1 when it keeps up, 0 when it stays behind. */
+	inline double TravelShare(const std::vector<FVec3>& Path, const std::vector<FVec3>& Travel)
+	{
+		const size_t Count = std::min(Path.size(), Travel.size());
+		FVec3 PathMean, TravelMean;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			PathMean.X += Path[I].X / double(Count);
+			PathMean.Y += Path[I].Y / double(Count);
+			TravelMean.X += Travel[I].X / double(Count);
+			TravelMean.Y += Travel[I].Y / double(Count);
+		}
+		// Compares every frame, not only the ends, so a walk in a circle counts too.
+		double Along = 0.0, Total = 0.0;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			const double X = Travel[I].X - TravelMean.X, Y = Travel[I].Y - TravelMean.Y;
+			Along += (Path[I].X - PathMean.X) * X + (Path[I].Y - PathMean.Y) * Y;
+			Total += X * X + Y * Y;
+		}
+		return Total > 1e-9 ? Along / Total : 0.0;
+	}
+
 	/**
 	 * Holds the foot still during each contact, at its average place, and eases in and out of the hold.
 	 * Returns what to add to each frame.
