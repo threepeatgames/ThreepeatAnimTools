@@ -51,6 +51,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $PluginName = 'ThreepeatAnimTools'
@@ -81,8 +82,17 @@ function Resolve-EngineDir {
 
 function New-Zip([string]$SourceDir, [string]$ZipPath) {
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-    # includeBaseDirectory = true: the zip contains a ThreepeatAnimTools folder, ready to drop into Plugins/.
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($SourceDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+    # The zip contains a ThreepeatAnimTools folder, ready to drop into Plugins/. Entries are named here because
+    # Windows PowerShell 5.1 writes backslashes, which other systems do not read as folders.
+    $parent = (Split-Path -Parent (Resolve-Path -LiteralPath $SourceDir).ProviderPath).TrimEnd('\') + '\'
+    $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Get-ChildItem -LiteralPath $SourceDir -Recurse -File -Force | ForEach-Object {
+            $entry = $_.FullName.Substring($parent.Length).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $entry, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally { $zip.Dispose() }
     Write-Host "  -> $ZipPath"
 }
 
@@ -99,7 +109,7 @@ $built = Join-Path $work "Built\$PluginName"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-$excludeDirs  = @('.git', '.github', '.vs', '.vscode', '.idea', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'Build', 'Scripts', 'Docs', 'Tests')
+$excludeDirs  = @('.git', '.github', '.vs', '.vscode', '.idea', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'Build', 'Build-*', 'Scripts', 'Docs', 'Tests')
 $excludeFiles = @('*.zip', '*.pdb', '.git', '.gitignore', '.gitattributes', 'tatools_fullview.jpg')
 robocopy $RepoRoot $stage /E /NFL /NDL /NJH /NJS /NP /XD $excludeDirs /XF $excludeFiles | Out-Null
 # robocopy exit codes below 8 mean success.
