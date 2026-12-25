@@ -20,12 +20,3 @@ Improvements that are not built yet, with the largest time savers for animators 
 
 - **Hair in rig photos.** Only skeletal meshes are photographed, so MetaHuman hair and beards are missing.
 - **Even button placement at the feet.** Controls that share a place are spread out in turn, so the left and right foot can end up with a different pattern.
-
-## Classic picker: two buttons that do nothing
-
-Two buttons in `Content/Picker/ThreepeatAnimTools_CR_Picker` select nothing. Each needs one wire in the Event Graph:
-
-- `middle_01_r_ctrl` (#12): the `selectControl` node after its click event has nothing connected to `ctrlName`. Connect the `middle_01_r_ctrl` variable node to it, as the buttons beside it do.
-- `indextoe_02_r_ctrl`: its click event is not connected to anything. Connect it to a `selectControl` node like the one of `indextoe_02_l_ctrl`.
-
-The asset was last saved with UE 5.5. Saving it in a newer engine stops older ones from opening it, so make the change in the oldest engine the plugin should support. Both controls can be selected in the Tatools Preset Picker.
