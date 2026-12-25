@@ -21,6 +21,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Clean up**: hold planted feet still, also on retargeted clips where every step slides, remove shaking from keys or clips, and take out keys that are not needed.
 - **Clean up take**: one button that smooths the keys, matches the travel to the steps, locks planted feet and reduces keys, with one undo. Also available to Blueprints and Python.
 - **Match travel to steps**, an option of *Lock planted feet*: when a retargeted character travels further, or less far, than its legs step, its travel is corrected first, so that holding the feet does not stretch the legs.
+- **Hold foot turn**, an option of *Lock planted feet*: feet no longer slide on walks that were turned later. The sole is held instead of the ankle, and real turns on the ball of the foot stay.
 - **Process many clips**: retarget, smooth and loop the clips selected in the Content Browser.
 - Presets can have several pages, on/off switches and sliders.
 - Modular Control Rigs work in all the new tools.
