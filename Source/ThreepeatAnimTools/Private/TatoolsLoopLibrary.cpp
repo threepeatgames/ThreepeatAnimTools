@@ -7,6 +7,7 @@
 #include "TatoolsSequencerUtils.h"
 #include "ThreepeatAnimTools.h"
 
+#include "Algo/BinarySearch.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/AnimSequence.h"
@@ -1020,20 +1021,82 @@ namespace TatoolsLoop
 		return Gap;
 	}
 
+	/** The old key closest to the clip, and the value of a channel that had no keys. Baking changes both. */
+	struct FOldKey
+	{
+		TOptional<FFrameNumber> Time;
+		FMovieSceneFloatValue Key;
+		TOptional<float> Still;
+	};
+
+	/** Per control: three location, three rotation, then the other channels. Direction 1 looks before Seam, -1 after it. */
+	static TMap<FName, TArray<FOldKey>> GetOldKeys(const TMap<FName, FControlChannels>& Controls, FFrameNumber Seam, int32 Direction)
+	{
+		TMap<FName, TArray<FOldKey>> Result;
+		for (const TPair<FName, FControlChannels>& Pair : Controls)
+		{
+			TArray<FOldKey>& Out = Result.Add(Pair.Key);
+			const auto Add = [&](const FMovieSceneFloatChannel* Channel)
+			{
+				FOldKey& Old = Out.AddDefaulted_GetRef();
+				if (!Channel)
+				{
+					return;
+				}
+				const auto Data = Channel->GetData();
+				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+				const int32 Index = Direction > 0 ? Algo::LowerBound(Times, Seam) - 1 : Algo::UpperBound(Times, Seam);
+				if (Times.IsValidIndex(Index))
+				{
+					Old.Time = Times[Index];
+					Old.Key = Data.GetValues()[Index];
+				}
+				if (Times.IsEmpty() && Channel->GetDefault().IsSet())
+				{
+					Old.Still = Channel->GetDefault().GetValue();
+				}
+			};
+			for (const FMovieSceneFloatChannel* Channel : Pair.Value.Location)
+			{
+				Add(Channel);
+			}
+			for (const FMovieSceneFloatChannel* Channel : Pair.Value.Rotation)
+			{
+				Add(Channel);
+			}
+			for (const FMovieSceneFloatChannel* Channel : Pair.Value.Other)
+			{
+				Add(Channel);
+			}
+		}
+		return Result;
+	}
+
 	/**
 	 * Keeps the old animation up to the frame before the clip (Direction 1) or from the frame after it (-1), and jumps
 	 * straight to the clip. Old was taken at Seam, with the frame on the old side as its previous time.
 	 */
-	static void CutSeam(TMap<FName, FControlChannels>& Controls, const FSnapshot& Old, FFrameNumber Seam, int32 Direction, FFrameNumber Step)
+	static void CutSeam(TMap<FName, FControlChannels>& Controls, const FSnapshot& Old, const TMap<FName, TArray<FOldKey>>& OldKeys, FFrameNumber Seam, int32 Direction, FFrameNumber Step)
 	{
 		const FFrameNumber Outside = Seam - Frames(Step, Direction);
-		auto Cut = [&](FMovieSceneFloatChannel* Channel, const TOptional<FVector2D>& Target)
+		auto Cut = [&](FMovieSceneFloatChannel* Channel, TOptional<FVector2D> Target, const FOldKey& OldKey)
 		{
+			if (Channel && !Target.IsSet() && OldKey.Still.IsSet() && Channel->GetNumKeys() > 0)
+			{
+				// The clip gave it its first keys, and those would count for the whole sequence.
+				Target = FVector2D(OldKey.Still.GetValue(), OldKey.Still.GetValue());
+			}
 			if (!Channel || !Target.IsSet())
 			{
 				return;
 			}
 			auto Data = Channel->GetData();
+			if (const int32 Last = OldKey.Time.IsSet() ? Data.FindKey(OldKey.Time.GetValue()) : INDEX_NONE; Last != INDEX_NONE && OldKey.Key.InterpMode == RCIM_Cubic)
+			{
+				// An automatic tangent has turned toward the clip, which bends the old animation.
+				Data.GetValues()[Last].TangentMode = OldKey.Key.TangentMode == RCTM_Break ? RCTM_Break : RCTM_User;
+				Data.GetValues()[Last].Tangent = OldKey.Key.Tangent;
+			}
 			if (const int32 Last = Data.FindKey(Seam); Direction < 0 && Last != INDEX_NONE)
 			{
 				Data.GetValues()[Last].InterpMode = RCIM_Constant;
@@ -1056,18 +1119,19 @@ namespace TatoolsLoop
 		for (TPair<FName, FControlChannels>& Pair : Controls)
 		{
 			const TArray<TOptional<FVector2D>>* Targets = Old.Values.Find(Pair.Key);
-			if (!Targets || Targets->Num() != 6 + Pair.Value.Other.Num())
+			const TArray<FOldKey>* Keys = OldKeys.Find(Pair.Key);
+			if (!Targets || !Keys || Targets->Num() != 6 + Pair.Value.Other.Num() || Keys->Num() != Targets->Num())
 			{
 				continue;
 			}
 			for (int32 Axis = 0; Axis < 3; ++Axis)
 			{
-				Cut(Pair.Value.Location[Axis], (*Targets)[Axis]);
-				Cut(Pair.Value.Rotation[Axis], (*Targets)[3 + Axis]);
+				Cut(Pair.Value.Location[Axis], (*Targets)[Axis], (*Keys)[Axis]);
+				Cut(Pair.Value.Rotation[Axis], (*Targets)[3 + Axis], (*Keys)[3 + Axis]);
 			}
 			for (int32 Index = 0; Index < Pair.Value.Other.Num(); ++Index)
 			{
-				Cut(Pair.Value.Other[Index], (*Targets)[6 + Index]);
+				Cut(Pair.Value.Other[Index], (*Targets)[6 + Index], (*Keys)[6 + Index]);
 			}
 		}
 	}
@@ -1187,6 +1251,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	TMap<FName, FControlChannels> Controls = GetControlChannels(Section, TSet<FName>());
 	const FSnapshot Before = FSnapshot::Take(Controls, Start, Start - Step);
 	const FSnapshot After = FSnapshot::Take(Controls, End, End + Step);
+	const TMap<FName, TArray<FOldKey>> KeysBefore = GetOldKeys(Controls, Start, 1), KeysAfter = GetOldKeys(Controls, End, -1);
 	bool bKeysBefore = false, bKeysAfter = false;
 	for (const FMovieSceneFloatChannel* Channel : Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
 	{
@@ -1215,7 +1280,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	{
 		if (bKnowsPlace && GetGap(Controls, Old, Seam) > MaxGap)
 		{
-			CutSeam(Controls, Old, Seam, Direction, Step);
+			CutSeam(Controls, Old, Direction > 0 ? KeysBefore : KeysAfter, Seam, Direction, Step);
 			bCut = true;
 		}
 		else if (BlendFrames > 0)
