@@ -29,7 +29,7 @@ Meshcapade's capture is now Epic's *MetaHuman Animator Markerless Motion Capture
 
 The clip replaces the rig's keys for its length and blends with the keys before and after it. Keys land on whole frames, also when the clip has another frame rate than the sequence.
 
-With *Start At Character* on, the clip starts where the character's hips are and faces the same way. Turn it off to play the clip where it was recorded. The height is kept either way.
+With *Start At Character* on, the clip starts where the character's hips are and faces the same way. The root bone gives the direction when it moves with the character, and the hips do when it stays at the origin, as in raw mocap. Turn it off to play the clip where it was recorded. The height is kept either way.
 
 Known limits:
 

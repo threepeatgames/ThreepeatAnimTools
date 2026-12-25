@@ -64,8 +64,16 @@ namespace TatoolsCore
 		static const char* const Toes[5] = { "bigtoe", "indextoe", "middletoe", "ringtoe", "littletoe" };
 
 		FControlInfo Info;
-		for (const std::string& Word : SplitName(Name))
+		for (std::string Word : SplitName(Name.substr(Name.rfind('/') + 1))) // Modular rigs put "Arm_1/" first.
 		{
+			// "LeftHandIndex1" and "RightFoot_heel_ctrl" have the side stuck to the next word.
+			const size_t Stuck = Word.rfind("left", 0) == 0 ? 4 : Word.rfind("right", 0) == 0 ? 5 : 0;
+			if (Stuck > 0 && Word.size() > Stuck)
+			{
+				Info.Side = Stuck == 4 ? ESide::Left : ESide::Right;
+				Word = Word.substr(Stuck);
+				Word = Word.rfind("hand", 0) == 0 && Word.size() > 4 ? Word.substr(4) : Word;
+			}
 			if (Word == "l" || Word == "left" || Word == "lf" || Word == "lt")
 			{
 				Info.Side = ESide::Left;

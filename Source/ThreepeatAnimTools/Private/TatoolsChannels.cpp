@@ -33,7 +33,7 @@ namespace TatoolsLoop
 				continue;
 			}
 			const FName Control(*Parts[0]);
-			if (OnlyControls.Num() > 0 && !OnlyControls.Contains(Control))
+			if (OnlyControls.Num() > 0 && !OnlyControls.Contains(Control) && !OnlyControls.Contains(TatoolsPrivate::WithoutModule(Control)))
 			{
 				continue;
 			}

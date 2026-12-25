@@ -67,6 +67,7 @@ struct THREEPEATANIMTOOLS_API FTatoolsLoopSettings
 		TEXT("root"), TEXT("pelvis"), TEXT("hips"),
 		TEXT("root_ctrl"), TEXT("global_ctrl"), TEXT("body_ctrl"), TEXT("body_offset_ctrl"),
 		TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("hand_l_ik_ctrl"), TEXT("hand_r_ik_ctrl"),
+		TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl"), TEXT("hand_l_ctrl"), TEXT("hand_r_ctrl"),
 		TEXT("leg_l_pv_ik_ctrl"), TEXT("leg_r_pv_ik_ctrl"), TEXT("arm_l_pv_ik_ctrl"), TEXT("arm_r_pv_ik_ctrl"),
 		TEXT("ik_foot_root"), TEXT("ik_hand_root") };
 };
@@ -117,9 +118,9 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.0", Units = "s"))
 	float BlendSeconds = 0.15f;
 
-	/** The IK controls that place the feet. */
+	/** The IK controls that place the feet. For modular rigs, leave out the module. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
-	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl") };
+	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl") };
 };
 
 /** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */

@@ -869,7 +869,7 @@ void STatoolsPickerPanel::MirrorSelection()
 		const FRigControlElement* Element = Hierarchy ? Hierarchy->Find<FRigControlElement>(FRigElementKey(Control, ERigElementType::Control)) : nullptr;
 		if (!Element || !Element->IsAnimationChannel())
 		{
-			Mirrored.Add(TatoolsPrivate::MirrorName(Control));
+			Mirrored.Add(Hierarchy ? TatoolsPrivate::FindMirror(*Hierarchy, Control) : TatoolsPrivate::MirrorName(Control));
 		}
 	}
 	SelectControls(Mirrored, ETatoolsSelectMode::Replace);
@@ -1077,10 +1077,8 @@ void STatoolsPickerPanel::NewPreset()
 		return;
 	}
 	FTatoolsPickerPreset Preset;
-	FString RigName = Rig->GetClass()->GetName();
-	RigName.RemoveFromEnd(TEXT("_C"));
-	Preset.Name = Subsystem->MakeUniqueName(RigName);
-	Preset.ControlRigs.Add(FSoftClassPath(Rig->GetClass()));
+	Preset.Name = Subsystem->MakeUniqueName(TatoolsPrivate::GetRigName(*Rig));
+	Preset.ControlRigs.Add(FSoftClassPath(TatoolsPrivate::GetRigPath(*Rig)));
 	if (const USkeletalMesh* Mesh = CurrentRig.Mesh.IsValid() ? CurrentRig.Mesh->GetSkeletalMeshAsset() : nullptr)
 	{
 		Preset.Skeletons.Add(FSoftObjectPath(Mesh->GetSkeleton()));

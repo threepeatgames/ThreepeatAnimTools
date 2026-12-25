@@ -15,7 +15,7 @@ Click a saved pose to key it. Shift+click keys it mirrored. Poses are stored in 
 
 Notes:
 
-- Mirroring pairs controls by name: `_l_` with `_r_`, and Left with Right. It reads each control's rest position on the rig, so the two sides may point different ways.
+- Mirroring pairs controls by name: `_l_` with `_r_`, and Left with Right. In a modular rig, each side has its own module, so `Arm/hand_l_ctrl` pairs with `Arm_1/hand_r_ctrl`. It reads each control's rest position on the rig, so the two sides may point different ways.
 - Switching an arm from FK to IK keeps the hand, elbow and shoulder in place. The upper arm and forearm can still roll if the FK pose twists them, as mocap does, because IK works out their roll by itself. On the UE5 Mannequin this can be 10 to 45 degrees. Legs are not affected.
 - IK/FK switching needs a rig with a Backwards Solve, and a switch named like `arm_l_fk_ik_switch`.
 - Poses do not include on/off switches. If a limb was in IK when you copied and is in FK when you paste, switch it first.

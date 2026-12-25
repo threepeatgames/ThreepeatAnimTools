@@ -21,6 +21,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Clean up**: hold planted feet still, and remove shaking from keys or clips.
 - **Process many clips**: retarget, smooth and loop the clips selected in the Content Browser.
 - Presets can have several pages, on/off switches and sliders.
+- Modular Control Rigs work in all the new tools.
 - All text in the new picker can be translated (#7). No translations are included yet.
 - Both pickers can be opened from the Tools menu.
 - Preset, loop and insert functions are available to Blueprints and Python.

@@ -34,6 +34,7 @@
 #include "ScopedTransaction.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "TatoolsLoop"
@@ -228,15 +229,19 @@ namespace TatoolsLoop
 	// ---------------------------------------------------------------- Sequencer channels
 
 	/**
-	 * Value of every animated channel at a moment and one frame on, so a later change can be blended to match.
+	 * Value of every animated channel at a moment and where it is heading, so a later change can be blended to match.
 	 * Stored by control name, because baking an animation can replace the channels themselves.
 	 */
 	struct FSnapshot
 	{
-		/** Per control: three location, three rotation, then the other channels. X is the value, Y the next one. */
+		/** Per control: three location, three rotation, then the other channels. X is the value, Y the one a frame on. */
 		TMap<FName, TArray<TOptional<FVector2D>>> Values;
 
-		static FSnapshot Take(const TMap<FName, FControlChannels>& Controls, FFrameNumber Time, FFrameNumber NextTime)
+		/**
+		 * PreviousTime is on the side that stays. The other side can be empty, and a character that walks up to the seam
+		 * would seem to stand still there.
+		 */
+		static FSnapshot Take(const TMap<FName, FControlChannels>& Controls, FFrameNumber Time, FFrameNumber PreviousTime)
 		{
 			FSnapshot Result;
 			for (const TPair<FName, FControlChannels>& Pair : Controls)
@@ -244,7 +249,8 @@ namespace TatoolsLoop
 				TArray<TOptional<FVector2D>>& Out = Result.Values.Add(Pair.Key);
 				auto Add = [&](const FMovieSceneFloatChannel* Channel)
 				{
-					Out.Add(IsAnimated(Channel) ? TOptional<FVector2D>(FVector2D(Sample(Channel, Time), Sample(Channel, NextTime))) : TOptional<FVector2D>());
+					const double Value = IsAnimated(Channel) ? Sample(Channel, Time) : 0.0;
+					Out.Add(IsAnimated(Channel) ? TOptional<FVector2D>(FVector2D(Value, 2.0 * Value - Sample(Channel, PreviousTime))) : TOptional<FVector2D>());
 				};
 				for (const FMovieSceneFloatChannel* Channel : Pair.Value.Location)
 				{
@@ -253,6 +259,15 @@ namespace TatoolsLoop
 				for (const FMovieSceneFloatChannel* Channel : Pair.Value.Rotation)
 				{
 					Add(Channel);
+				}
+				if (IsAnimated(Pair.Value.Rotation[0]) && IsAnimated(Pair.Value.Rotation[1]) && IsAnimated(Pair.Value.Rotation[2]))
+				{
+					// The same turn can be written in several ways, and the frame before may use another one.
+					const FVec3 Value = Sample3(Pair.Value.Rotation, Time);
+					const FVec3 Previous = NearestEuler(Sample3(Pair.Value.Rotation, PreviousTime), Value);
+					Out[3]->Y = 2.0 * Value.X - Previous.X;
+					Out[4]->Y = 2.0 * Value.Y - Previous.Y;
+					Out[5]->Y = 2.0 * Value.Z - Previous.Z;
 				}
 				for (const FMovieSceneFloatChannel* Channel : Pair.Value.Other)
 				{
@@ -569,7 +584,12 @@ bool UTatoolsLoopLibrary::MakeSequencerLoop(const FTatoolsLoopSettings& Settings
 	const TMap<FName, FControlChannels> AllControls = GetControlChannels(Section, TSet<FName>());
 	for (const FName& Name : Settings.TravelNames)
 	{
-		if (const FControlChannels* Control = AllControls.Find(Name))
+		const FControlChannels* Control = nullptr;
+		for (const TPair<FName, FControlChannels>& Pair : AllControls)
+		{
+			Control = Pair.Key == Name || TatoolsPrivate::WithoutModule(Pair.Key) == Name ? &Pair.Value : Control;
+		}
+		if (Control)
 		{
 			const double X = Sample(Control->Location[0], Last) - Sample(Control->Location[0], First);
 			const double Y = Sample(Control->Location[1], Last) - Sample(Control->Location[1], First);
@@ -617,7 +637,7 @@ bool UTatoolsLoopLibrary::MakeSequencerLoop(const FTatoolsLoopSettings& Settings
 		const double OwnX = Sample(Control.Location[0], Last) - Sample(Control.Location[0], First);
 		const double OwnY = Sample(Control.Location[1], Last) - Sample(Control.Location[1], First);
 		const double Along = OwnX * CycleTravel[0] + OwnY * CycleTravel[1];
-		const bool bTravels = Settings.TravelNames.Contains(Pair.Key)
+		const bool bTravels = (Settings.TravelNames.Contains(Pair.Key) || Settings.TravelNames.Contains(TatoolsPrivate::WithoutModule(Pair.Key)))
 			&& Along > 0.5 * (CycleTravel[0] * CycleTravel[0] + CycleTravel[1] * CycleTravel[1]);
 		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
@@ -846,8 +866,30 @@ namespace TatoolsLoop
 		return Name == TEXT("pelvis") || Name == TEXT("hips");
 	}
 
-	/** Where the character's hips are now, in the character's own space. */
-	static bool GetRigHips(UControlRig* Rig, FTransform& OutHips)
+	static FPlacement LineUp(const FTransform& From, const FTransform& To)
+	{
+		auto ToVec = [](const FVector& V) { return FVec3{ V.X, V.Y, V.Z }; };
+		auto ToQuat = [](const FQuat& Q) { return FQuat4{ Q.X, Q.Y, Q.Z, Q.W }; };
+		return TatoolsCore::LineUp(ToVec(From.GetLocation()), ToQuat(From.GetRotation()), ToVec(To.GetLocation()), ToQuat(To.GetRotation()));
+	}
+
+	/** Where a character is and which way it faces, in the character's own space. */
+	struct FStance
+	{
+		FTransform Hips, Root;
+		/** The root travels under the hips, so it gives the heading. Raw mocap often leaves it at the origin. */
+		bool bRootFollows = false;
+
+		void Compare(const FTransform& HipsRest, const FTransform& RootRest)
+		{
+			const FVector Drift = Root.InverseTransformPosition(Hips.GetLocation()) - RootRest.InverseTransformPosition(HipsRest.GetLocation());
+			const FTransform HipsTurn(Hips.GetRotation() * HipsRest.GetRotation().Inverse());
+			const FTransform RootTurn(Root.GetRotation() * RootRest.GetRotation().Inverse());
+			bRootFollows = Drift.Size2D() < 50.0 && FMath::Abs(FMath::UnwindRadians(LineUp(RootTurn, HipsTurn).Yaw)) < UE_DOUBLE_PI / 3.0;
+		}
+	};
+
+	static bool GetRigStance(UControlRig* Rig, FStance& Out)
 	{
 		const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
 		if (Hierarchy)
@@ -856,7 +898,14 @@ namespace TatoolsLoop
 			{
 				if (IsHips(Key.Name))
 				{
-					OutHips = Hierarchy->GetGlobalTransform(Key);
+					FRigElementKey Root = Key;
+					for (FRigElementKey Parent = Hierarchy->GetFirstParent(Root); Parent.Type == ERigElementType::Bone; Parent = Hierarchy->GetFirstParent(Root))
+					{
+						Root = Parent;
+					}
+					Out.Hips = Hierarchy->GetGlobalTransform(Key);
+					Out.Root = Hierarchy->GetGlobalTransform(Root);
+					Out.Compare(Hierarchy->GetGlobalTransform(Key, true), Hierarchy->GetGlobalTransform(Root, true));
 					return true;
 				}
 			}
@@ -868,7 +917,7 @@ namespace TatoolsLoop
 	 * A temporary copy of the clip that starts where the character is, facing the same way. The whole skeleton is
 	 * moved by its root bone, so the performance itself does not change. Null when the skeleton has no hips.
 	 */
-	static UAnimSequence* PlaceClip(UAnimSequence* Clip, const FTransform& WantedHips)
+	static UAnimSequence* PlaceClip(UAnimSequence* Clip, const FStance& Wanted)
 	{
 		const USkeleton* Skeleton = Clip->GetSkeleton();
 		const IAnimationDataModel* SourceModel = Clip->GetDataModel();
@@ -886,7 +935,8 @@ namespace TatoolsLoop
 		{
 			return nullptr;
 		}
-		FTransform ClipHips = FTransform::Identity;
+		FStance Now;
+		FTransform HipsRest = FTransform::Identity, RootRest = FTransform::Identity;
 		for (int32 Bone = Hips; Bone != INDEX_NONE; Bone = Ref.GetRawParentIndex(Bone))
 		{
 			TArray<FTransform> Keys;
@@ -894,11 +944,19 @@ namespace TatoolsLoop
 			{
 				SourceModel->GetBoneTrackTransforms(Ref.GetBoneName(Bone), Keys);
 			}
-			ClipHips = ClipHips * (Keys.Num() > 0 ? Keys[0] : Ref.GetRawRefBonePose()[Bone]);
+			RootRest = Ref.GetRawRefBonePose()[Bone];
+			Now.Root = Keys.Num() > 0 ? Keys[0] : RootRest;
+			Now.Hips = Now.Hips * Now.Root;
+			HipsRest = HipsRest * RootRest;
 		}
-		auto ToVec = [](const FVector& V) { return FVec3{ V.X, V.Y, V.Z }; };
-		auto ToQuat = [](const FQuat& Q) { return FQuat4{ Q.X, Q.Y, Q.Z, Q.W }; };
-		const FPlacement Placement = LineUp(ToVec(ClipHips.GetLocation()), ToQuat(ClipHips.GetRotation()), ToVec(WantedHips.GetLocation()), ToQuat(WantedHips.GetRotation()));
+		Now.Compare(HipsRest, RootRest);
+		// The hips twist with every step, so a walk lined up by its hips would set off at an angle.
+		const bool bUseRoot = Now.bRootFollows && Wanted.bRootFollows;
+		FTransform From = bUseRoot ? Now.Root : Now.Hips;
+		FTransform To = bUseRoot ? Wanted.Root : Wanted.Hips;
+		From.SetLocation(Now.Hips.GetLocation());
+		To.SetLocation(Wanted.Hips.GetLocation());
+		const FPlacement Placement = LineUp(From, To);
 		const FTransform Move(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0));
 
 		UAnimSequence* Result = DuplicateObject<UAnimSequence>(Clip, GetTransientPackage());
@@ -993,8 +1051,10 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	bool bPlaced = false;
 	if (Settings.bStartAtCharacter)
 	{
-		FTransform Hips;
-		UAnimSequence* Placed = GetRigHips(Rig.Rig.Get(), Hips) ? PlaceClip(Clip, Hips) : nullptr;
+		// The bones can still be where they were before the playhead moved.
+		Rig.Rig->Execute(FRigUnit_BeginExecution::EventName);
+		FStance Stance;
+		UAnimSequence* Placed = GetRigStance(Rig.Rig.Get(), Stance) ? PlaceClip(Clip, Stance) : nullptr;
 		bPlaced = Placed != nullptr;
 		Clip = bPlaced ? Placed : Clip;
 	}
@@ -1005,8 +1065,8 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 
 	// Remember how the old animation enters and leaves the range the clip will replace.
 	TMap<FName, FControlChannels> Controls = GetControlChannels(Section, TSet<FName>());
-	const FSnapshot Before = FSnapshot::Take(Controls, Start, Start + Step);
-	const FSnapshot After = FSnapshot::Take(Controls, End, End - Step);
+	const FSnapshot Before = FSnapshot::Take(Controls, Start, Start - Step);
+	const FSnapshot After = FSnapshot::Take(Controls, End, End + Step);
 	bool bKeysBefore = false, bKeysAfter = false;
 	for (const FMovieSceneFloatChannel* Channel : Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
 	{
@@ -1017,6 +1077,7 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 		}
 	}
 
+	const TArray<FName> Selected = Rig.Rig->CurrentControlSelection();
 	UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Section);
 	if (!RigSection || !BakeClip(RigSection, Clip, MeshComponent, Start, End, Step, Settings.bReduceKeys ? Settings.KeyTolerance : -1.0))
 	{
@@ -1036,6 +1097,11 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	}
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	// Baking clears the selection, and with several characters the next tool would not know which one to use.
+	for (const FName& Control : Selected)
+	{
+		Rig.Rig->SelectControl(Control, true);
+	}
 	OutMessage = FText::Format(LOCTEXT("MsgPutOnFramesFromThePlayhead", "Put {0} on {1}: {2} frames from the playhead{3}."), FText::FromString(ClipName), FText::FromString(Rig.GetLabel()), FText::AsNumber(NumFrames), BlendFrames > 0 && (bKeysBefore || bKeysAfter) ? LOCTEXT("MsgBlendedWithTheKeysAroundIt", ", blended with the keys around it") : FText::GetEmpty()).ToString();
 	if (Settings.bStartAtCharacter && !bPlaced)
 	{
@@ -1147,7 +1213,7 @@ bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FSt
 	// The IK controls only move the leg while it is in IK.
 	for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Section, TSet<FName>()))
 	{
-		const FString Name = Pair.Key.ToString().ToLower();
+		const FString Name = TatoolsPrivate::WithoutModule(Pair.Key).ToString().ToLower();
 		bool bIK = true;
 		if (Name.StartsWith(TEXT("leg_")) && Name.Contains(TEXT("fk_ik")) && Pair.Value->Evaluate(FFrameTime(First), bIK) && !bIK)
 		{

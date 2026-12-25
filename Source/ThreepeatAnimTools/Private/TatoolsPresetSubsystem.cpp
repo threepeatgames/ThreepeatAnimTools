@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "TatoolsPresetSubsystem.h"
+#include "TatoolsSequencerUtils.h"
 #include "ThreepeatAnimTools.h"
 
 #include "ControlRig.h"
@@ -468,9 +469,15 @@ void UTatoolsPresetSubsystem::SetPresetLocked(bool bInLocked)
 
 int32 UTatoolsPresetSubsystem::ScorePreset(const FTatoolsPickerPreset& Preset, const FString& RigClass, const FSoftObjectPath& Skeleton, const TSet<FName>& RigControls)
 {
+	// A rig converted from a Blueprint to a rig asset only loses the _C, so presets keep working.
+	auto WithoutSuffix = [](FString Path)
+	{
+		Path.RemoveFromEnd(TEXT("_C"));
+		return Path;
+	};
 	for (const FSoftClassPath& Path : Preset.ControlRigs)
 	{
-		if (!RigClass.IsEmpty() && Path.ToString() == RigClass)
+		if (!RigClass.IsEmpty() && WithoutSuffix(Path.ToString()) == WithoutSuffix(RigClass))
 		{
 			return 3000;
 		}
@@ -494,7 +501,7 @@ int32 UTatoolsPresetSubsystem::ScorePreset(const FTatoolsPickerPreset& Preset, c
 
 void UTatoolsPresetSubsystem::NotifyRigChanged(UControlRig* Rig, const FSoftObjectPath& Skeleton)
 {
-	CurrentRigClass = Rig ? Rig->GetClass()->GetPathName() : FString();
+	CurrentRigClass = Rig ? TatoolsPrivate::GetRigPath(*Rig) : FString();
 	MatchState = ETatoolsMatch::None;
 	Conflicts.Reset();
 	if (!Rig || !bAutoSelect || bLocked)

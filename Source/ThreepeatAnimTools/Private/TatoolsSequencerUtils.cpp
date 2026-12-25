@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "TatoolsSequencerUtils.h"
+#include "TatoolsCompat.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRig.h"
@@ -13,6 +14,8 @@
 #include "ISequencer.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
+#include "Misc/PackageName.h"
+#include "Rigs/RigHierarchy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -83,10 +86,30 @@ namespace TatoolsPrivate
 		{
 			return TEXT("No rig");
 		}
-		FString RigName = RigPtr->GetClass()->GetName();
-		RigName.RemoveFromEnd(TEXT("_C"));
+		const FString RigName = GetRigName(*RigPtr);
 		const AActor* Actor = GetActor();
 		return Actor ? FString::Printf(TEXT("%s (%s)"), *Actor->GetActorLabel(), *RigName) : RigName;
+	}
+
+	FString GetRigPath(const UControlRig& Rig)
+	{
+#if TATOOLS_UE_AT_LEAST(5, 8)
+		if (Rig.GetClass()->HasAnyClassFlags(CLASS_Native))
+		{
+			if (const UObject* Asset = Rig.GetGeneratedByAsset().GetObject())
+			{
+				return Asset->GetPathName();
+			}
+		}
+#endif
+		return Rig.GetClass()->GetPathName();
+	}
+
+	FString GetRigName(const UControlRig& Rig)
+	{
+		FString Name = FPackageName::ObjectPathToObjectName(GetRigPath(Rig));
+		Name.RemoveFromEnd(TEXT("_C"));
+		return Name;
 	}
 
 	TArray<FRigInfo> GetRigs()
@@ -175,6 +198,56 @@ namespace TatoolsPrivate
 		}
 		OutRig = Found[0];
 		return true;
+	}
+
+	static bool SplitModule(const FName& Name, FString& OutModule, FString& OutShort)
+	{
+		return Name.ToString().Split(TEXT("/"), &OutModule, &OutShort, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	}
+
+	FName WithoutModule(const FName& Name)
+	{
+		FString Module, Short;
+		return SplitModule(Name, Module, Short) ? FName(*Short) : Name;
+	}
+
+	FName FindMirror(const URigHierarchy& Hierarchy, const FName& Name)
+	{
+		auto Exists = [&Hierarchy](const FName& Control) { return Hierarchy.Contains(FRigElementKey(Control, ERigElementType::Control)); };
+		const FName Direct = MirrorName(Name);
+		FString Module, Short;
+		if ((Direct != Name && Exists(Direct)) || !SplitModule(Name, Module, Short))
+		{
+			return Direct;
+		}
+		const TArray<FRigElementKey> Controls = Hierarchy.GetAllKeys(false, ERigElementType::Control);
+		auto FindByShortName = [&Controls](const FName& Wanted)
+		{
+			const FRigElementKey* Found = Controls.FindByPredicate([&Wanted](const FRigElementKey& Key) { return WithoutModule(Key.Name) == Wanted; });
+			return Found ? Found->Name : FName();
+		};
+		const FName OtherShort = MirrorName(FName(*Short));
+		if (OtherShort != FName(*Short))
+		{
+			const FName Found = FindByShortName(OtherShort);
+			return Found.IsNone() ? Name : Found;
+		}
+		// "Arm/Stretch" has no side of its own. Its module does: follow a control in it that has one.
+		for (const FRigElementKey& Key : Controls)
+		{
+			FString KeyModule, KeyShort, OtherModule, Unused;
+			if (!SplitModule(Key.Name, KeyModule, KeyShort) || KeyModule != Module || MirrorName(FName(*KeyShort)) == FName(*KeyShort))
+			{
+				continue;
+			}
+			const FName Partner = FindByShortName(MirrorName(FName(*KeyShort)));
+			if (!Partner.IsNone() && SplitModule(Partner, OtherModule, Unused) && OtherModule != Module)
+			{
+				const FName Found(*(OtherModule + TEXT("/") + Short));
+				return Exists(Found) ? Found : Name;
+			}
+		}
+		return Name;
 	}
 
 	FName MirrorName(const FName& Name)

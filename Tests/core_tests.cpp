@@ -160,6 +160,10 @@ static void TestLayout()
 	CHECK(ClassifyControl("spine_01_ctrl").Digit == -1);
 	CHECK(ClassifyControl("ring_ctrl").Digit == -1);
 	CHECK(ClassifyControl("foot_r_ik_ctrl").Side == ESide::Right);
+	CHECK(ClassifyControl("Foot_1/LeftFoot_heel_ctrl").Side == ESide::Left);
+	CHECK(ClassifyControl("Arm_1/hand_r_ctrl").Side == ESide::Right);
+	C = ClassifyControl("RightHandIndex2");
+	CHECK(C.Side == ESide::Right && C.Digit == 1 && C.Segment == 2);
 
 	// 30 controls on top of each other must separate and stay on the canvas.
 	std::vector<FLayoutBox> B(30, FLayoutBox{ 500, 400, 26, 26 });

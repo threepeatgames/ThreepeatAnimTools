@@ -19,6 +19,7 @@
 #include "Rigs/RigHierarchy.h"
 #include "ScopedTransaction.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 
 #include <type_traits>
@@ -133,7 +134,7 @@ namespace TatoolsPose
 		FVector Apart = FVector::ZeroVector;
 		for (const FName& Control : Controls)
 		{
-			const FName Other = TatoolsPrivate::MirrorName(Control);
+			const FName Other = TatoolsPrivate::FindMirror(Hierarchy, Control);
 			if (Other != Control && Hierarchy.Contains(ControlKey(Other)) && Hierarchy.Contains(ControlKey(Control)))
 			{
 				Apart += (Hierarchy.GetGlobalTransform(ControlKey(Control), true).GetLocation() - Hierarchy.GetGlobalTransform(ControlKey(Other), true).GetLocation()).GetAbs();
@@ -154,20 +155,28 @@ namespace TatoolsPose
 	/** "arm_l" for any control of the left arm, "leg_r" for the right leg, and so on. Empty for the rest. */
 	static FString GetLimb(const FName& Control)
 	{
-		const FString Name = Control.ToString().ToLower();
-		const FString Side = Name.Contains(TEXT("_l_")) ? TEXT("_l") : Name.Contains(TEXT("_r_")) ? TEXT("_r") : TEXT("");
+		FString Name = TatoolsPrivate::WithoutModule(Control).ToString().ToLower();
+		FString Side = Name.Contains(TEXT("_l_")) ? TEXT("_l") : Name.Contains(TEXT("_r_")) ? TEXT("_r") : TEXT("");
+		if (Name.RemoveFromStart(TEXT("left"))) // "LeftForeArm_fk_ctrl"
+		{
+			Side = TEXT("_l");
+		}
+		else if (Name.RemoveFromStart(TEXT("right")))
+		{
+			Side = TEXT("_r");
+		}
 		if (Side.IsEmpty())
 		{
 			return FString();
 		}
-		for (const TCHAR* Part : { TEXT("arm_"), TEXT("upperarm_"), TEXT("lowerarm_"), TEXT("hand_") })
+		for (const TCHAR* Part : { TEXT("arm_"), TEXT("upperarm_"), TEXT("lowerarm_"), TEXT("forearm_"), TEXT("hand_") })
 		{
 			if (Name.StartsWith(Part))
 			{
 				return TEXT("arm") + Side;
 			}
 		}
-		for (const TCHAR* Part : { TEXT("leg_"), TEXT("thigh_"), TEXT("calf_"), TEXT("foot_"), TEXT("ball_"), TEXT("heel_"), TEXT("tip_") })
+		for (const TCHAR* Part : { TEXT("leg_"), TEXT("thigh_"), TEXT("calf_"), TEXT("shin_"), TEXT("upleg_"), TEXT("foot_"), TEXT("ball_"), TEXT("heel_"), TEXT("tip_") })
 		{
 			if (Name.StartsWith(Part))
 			{
@@ -177,36 +186,137 @@ namespace TatoolsPose
 		return FString();
 	}
 
+	/** The three bones of an arm or leg. Any bone the rig does not have is an invalid key. */
+	struct FLimbBones
+	{
+		FRigElementKey Upper, Middle, End;
+		/** Where the bones are on screen. */
+		FTransform Pose[3];
+
+		FLimbBones(const URigHierarchy& Hierarchy, const FString& Limb)
+		{
+			const FString Side = Limb.Right(2);
+			const TCHAR* Part = Limb.StartsWith(TEXT("arm")) ? TEXT("hand") : TEXT("foot");
+			End = FRigElementKey(FName(*(Part + Side)), ERigElementType::Bone);
+			if (!Hierarchy.Contains(End))
+			{
+				End.Name = FName(*((Side == TEXT("_l") ? TEXT("Left") : TEXT("Right")) + FString(Part)));
+			}
+			Middle = Hierarchy.Contains(End) ? Hierarchy.GetFirstParent(End) : FRigElementKey();
+			Upper = Middle.Type == ERigElementType::Bone ? Hierarchy.GetFirstParent(Middle) : FRigElementKey();
+			if (IsValid())
+			{
+				Pose[0] = Hierarchy.GetGlobalTransform(Upper);
+				Pose[1] = Hierarchy.GetGlobalTransform(Middle);
+				Pose[2] = Hierarchy.GetGlobalTransform(End);
+			}
+		}
+
+		/** True when the rig holds the limb where it was. */
+		bool Holds(const URigHierarchy& Hierarchy) const
+		{
+			const FTransform Now[3] = { Hierarchy.GetGlobalTransform(Upper), Hierarchy.GetGlobalTransform(Middle), Hierarchy.GetGlobalTransform(End) };
+			return Now[0].GetLocation().Equals(Pose[0].GetLocation(), 0.05) && Now[1].GetLocation().Equals(Pose[1].GetLocation(), 0.05) && Now[2].GetLocation().Equals(Pose[2].GetLocation(), 0.05);
+		}
+
+		/** How far the middle joint is from the line between the ends. */
+		FVector Bend() const
+		{
+			return Pose[1].GetLocation() - FMath::ClosestPointOnInfiniteLine(Pose[0].GetLocation(), Pose[2].GetLocation(), Pose[1].GetLocation());
+		}
+
+		bool IsStraight() const { return Bend().Size() < 0.01 * FVector::Distance(Pose[0].GetLocation(), Pose[2].GetLocation()); }
+
+		bool IsValid() const { return Upper.Type == ERigElementType::Bone && Middle.Type == ERigElementType::Bone; }
+	};
+
+	static const FName* FindPole(const FString& Limb, const TArray<FName>& Controls)
+	{
+		return Controls.FindByPredicate([&Limb](const FName& Name)
+		{
+			return GetLimb(Name) == Limb && Name.ToString().Contains(TEXT("_pv_"));
+		});
+	}
+
+	/**
+	 * A straight limb can still roll about its own length when it switches to IK. The bend cannot say where the target
+	 * belongs, so swing it by the roll that is left. Call this with the rig solved the new way.
+	 */
+	static void UndoRoll(URigHierarchy& Hierarchy, const FString& Limb, const FLimbBones& Bones, const TArray<FName>& Controls)
+	{
+		const FName* Pole = FindPole(Limb, Controls);
+		if (!Pole || !Bones.IsStraight())
+		{
+			return;
+		}
+		const FVector Shoulder = Bones.Pose[0].GetLocation();
+		const FVector Axis = (Bones.Pose[2].GetLocation() - Shoulder).GetSafeNormal();
+		const FQuat Turn = Bones.Pose[0].GetRotation() * Hierarchy.GetGlobalTransform(Bones.Upper).GetRotation().Inverse();
+		const FQuat Roll(Axis, Turn.GetTwistAngle(Axis));
+		FTransform Target = Hierarchy.GetGlobalTransform(ControlKey(*Pole));
+		Target.SetLocation(Shoulder + Roll.RotateVector(Target.GetLocation() - Shoulder));
+		Hierarchy.SetGlobalTransform(ControlKey(*Pole), Target);
+	}
+
 	/**
 	 * Moves the elbow or knee target onto the plane the limb bends in. Some rigs only get close in their Backwards
 	 * Solve (6 cm at the elbow on the UE5 Mannequin), which shows as a pop when switching to IK.
 	 */
-	static void AimPole(URigHierarchy& Hierarchy, const FString& Limb, const TArray<FName>& Controls)
+	static void AimPole(URigHierarchy& Hierarchy, const FString& Limb, const FLimbBones& Bones, const TArray<FName>& Controls)
 	{
-		const FString Side = Limb.Right(2);
-		const bool bArm = Limb.StartsWith(TEXT("arm"));
-		const FRigElementKey Upper(FName(*((bArm ? TEXT("upperarm") : TEXT("thigh")) + Side)), ERigElementType::Bone);
-		const FRigElementKey Middle(FName(*((bArm ? TEXT("lowerarm") : TEXT("calf")) + Side)), ERigElementType::Bone);
-		const FRigElementKey End(FName(*((bArm ? TEXT("hand") : TEXT("foot")) + Side)), ERigElementType::Bone);
-		const FName* Pole = Controls.FindByPredicate([&Limb](const FName& Name)
-		{
-			return GetLimb(Name) == Limb && Name.ToString().Contains(TEXT("_pv_"));
-		});
-		if (!Pole || !Hierarchy.Contains(Upper) || !Hierarchy.Contains(Middle) || !Hierarchy.Contains(End))
+		const FName* Pole = FindPole(Limb, Controls);
+		if (!Pole || !Bones.IsValid())
 		{
 			return;
 		}
-		const FVector A = Hierarchy.GetGlobalTransform(Upper).GetLocation();
-		const FVector B = Hierarchy.GetGlobalTransform(Middle).GetLocation();
-		const FVector C = Hierarchy.GetGlobalTransform(End).GetLocation();
-		const FVector Bend = B - FMath::ClosestPointOnInfiniteLine(A, C, B);
-		if (Bend.Size() < 0.01 * FVector::Distance(A, C))
-		{
-			return; // Straight: any target will do, so keep the rig's.
-		}
+		const FVector A = Bones.Pose[0].GetLocation();
+		const FVector B = Bones.Pose[1].GetLocation();
+		const FVector C = Bones.Pose[2].GetLocation();
 		FTransform Target = Hierarchy.GetGlobalTransform(ControlKey(*Pole));
+		FVector Bend = Bones.Bend();
+		if (Bones.IsStraight())
+		{
+			// Straight, so there is no plane to read. Point the target the way it does at rest, or the limb can roll over.
+			const FVector Rest = Hierarchy.GetGlobalTransform(Bones.Upper, true).InverseTransformPosition(Hierarchy.GetGlobalTransform(ControlKey(*Pole), true).GetLocation());
+			const FVector Aim = Bones.Pose[0].TransformPosition(Rest);
+			Bend = Aim - FMath::ClosestPointOnInfiniteLine(A, C, Aim);
+			if (Bend.IsNearlyZero())
+			{
+				return;
+			}
+		}
 		Target.SetLocation(B + Bend.GetSafeNormal() * FMath::Max(FVector::Distance(Target.GetLocation(), B), 10.0));
 		Hierarchy.SetGlobalTransform(ControlKey(*Pole), Target);
+	}
+
+	/**
+	 * Puts each FK control on the bone it sits on at rest. Some rigs leave FK controls out of their Backwards Solve
+	 * (the legs of some modular rigs), and the limb would jump to its rest pose.
+	 */
+	static void MatchFK(URigHierarchy& Hierarchy, const FString& Limb, const FLimbBones& Bones, const TArray<FName>& Controls)
+	{
+		if (!Bones.IsValid())
+		{
+			return;
+		}
+		// From the shoulder down, because moving a control also moves the ones below it.
+		const FRigElementKey Keys[3] = { Bones.Upper, Bones.Middle, Bones.End };
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const FTransform BoneRest = Hierarchy.GetGlobalTransform(Keys[Index], true);
+			for (const FName& Name : Controls)
+			{
+				if (GetLimb(Name) != Limb || !Name.ToString().Contains(TEXT("_fk_")) || !Hierarchy.Contains(ControlKey(Name)))
+				{
+					continue;
+				}
+				const FTransform ControlRest = Hierarchy.GetGlobalTransform(ControlKey(Name), true);
+				if (ControlRest.GetLocation().Equals(BoneRest.GetLocation(), 0.1))
+				{
+					Hierarchy.SetGlobalTransform(ControlKey(Name), ControlRest.GetRelativeTransform(BoneRest) * Bones.Pose[Index]);
+				}
+			}
+		}
 	}
 
 	static FString GetFolder()
@@ -274,7 +384,7 @@ bool UTatoolsPoseLibrary::PastePose(const FTatoolsPose& Pose, bool bMirror, FStr
 	int32 NumChanged = 0;
 	for (const FTatoolsControlPose& Source : Pose.Controls)
 	{
-		const FName Target = bMirror ? TatoolsPrivate::MirrorName(Source.Control) : Source.Control;
+		const FName Target = bMirror ? TatoolsPrivate::FindMirror(Hierarchy, Source.Control) : Source.Control;
 		FControlChannels* Channels = Controls.Find(Target);
 		if (!Channels || !HasTransform(*Channels) || !Hierarchy.Contains(ControlKey(Target)) || !Hierarchy.Contains(ControlKey(Source.Control)))
 		{
@@ -377,12 +487,13 @@ bool UTatoolsPoseLibrary::SwitchIKFK(FString& OutMessage)
 	/** Rigs use either an on/off control or a 0 to 1 number. */
 	struct FSwitch
 	{
+		FName Control;
 		FMovieSceneBoolChannel* Bool = nullptr;
 		FMovieSceneFloatChannel* Float = nullptr;
 	};
 	auto FindLimb = [&Limbs](const FName& Control)
 	{
-		const FString Name = Control.ToString().ToLower();
+		const FString Name = TatoolsPrivate::WithoutModule(Control).ToString().ToLower();
 		for (const FString& Limb : Limbs)
 		{
 			if (Name.StartsWith(Limb + TEXT("_")) && (Name.Contains(TEXT("fk_ik")) || Name.Contains(TEXT("ik_fk"))))
@@ -399,7 +510,9 @@ bool UTatoolsPoseLibrary::SwitchIKFK(FString& OutMessage)
 		const FString Limb = FindLimb(Pair.Key);
 		if (!Limb.IsEmpty())
 		{
-			Switches.Add(Limb).Bool = Pair.Value;
+			FSwitch& Switch = Switches.Add(Limb);
+			Switch.Control = Pair.Key;
+			Switch.Bool = Pair.Value;
 		}
 	}
 	for (const TPair<FName, FControlChannels>& Pair : Controls)
@@ -407,7 +520,9 @@ bool UTatoolsPoseLibrary::SwitchIKFK(FString& OutMessage)
 		const FString Limb = FindLimb(Pair.Key);
 		if (!Limb.IsEmpty() && !HasTransform(Pair.Value) && Pair.Value.Other.Num() == 1)
 		{
-			Switches.Add(Limb).Float = Pair.Value.Other[0];
+			FSwitch& Switch = Switches.Add(Limb);
+			Switch.Control = Pair.Key;
+			Switch.Float = Pair.Value.Other[0];
 		}
 	}
 	if (Switches.Num() == 0)
@@ -421,21 +536,75 @@ bool UTatoolsPoseLibrary::SwitchIKFK(FString& OutMessage)
 	// limbs that switch get keys.
 	URigHierarchy* Hierarchy = Rig->GetHierarchy();
 	const FRigPose Before = Hierarchy->GetPose();
+	Rig->Execute(FRigUnit_BeginExecution::EventName); // After an undo the bones can still be where they were.
+	TMap<FString, FLimbBones> Bones;
+	for (const TPair<FString, FSwitch>& Pair : Switches)
+	{
+		Bones.Add(Pair.Key, FLimbBones(*Hierarchy, Pair.Key));
+	}
 	Rig->Execute(FRigUnit_InverseExecution::EventName);
 	TArray<FName> ControlNames;
 	Controls.GetKeys(ControlNames);
 	for (const TPair<FString, FSwitch>& Pair : Switches)
 	{
-		AimPole(*Hierarchy, Pair.Key, ControlNames);
+		AimPole(*Hierarchy, Pair.Key, Bones[Pair.Key], ControlNames);
+		MatchFK(*Hierarchy, Pair.Key, Bones[Pair.Key], ControlNames);
 	}
 	TMap<FName, FTransform> Solved;
-	for (const TPair<FName, FControlChannels>& Pair : Controls)
+	auto ReadSolved = [&](const FString& Limb)
 	{
-		if (HasTransform(Pair.Value) && Switches.Contains(GetLimb(Pair.Key)) && Hierarchy->Contains(ControlKey(Pair.Key)))
+		for (const TPair<FName, FControlChannels>& Pair : Controls)
 		{
-			Solved.Add(Pair.Key, Hierarchy->GetLocalTransform(ControlKey(Pair.Key)));
+			if (HasTransform(Pair.Value) && GetLimb(Pair.Key) == Limb && Hierarchy->Contains(ControlKey(Pair.Key)))
+			{
+				Solved.Add(Pair.Key, Hierarchy->GetLocalTransform(ControlKey(Pair.Key)));
+			}
+		}
+	};
+	for (const TPair<FString, FSwitch>& Pair : Switches)
+	{
+		ReadSolved(Pair.Key);
+	}
+
+	// Try the switch before keying it. Some rigs move the parents of the FK controls only while the limb is in FK.
+	auto SetSwitches = [&](bool bFlipped)
+	{
+		for (const TPair<FString, FSwitch>& Pair : Switches)
+		{
+			if (Pair.Value.Bool)
+			{
+				bool bValue = false;
+				Pair.Value.Bool->Evaluate(FFrameTime(Context.Time), bValue);
+				Rig->SetControlValue<bool>(Pair.Value.Control, bValue != bFlipped, false, FRigControlModifiedContext(), false);
+			}
+			else
+			{
+				const double Value = Sample(Pair.Value.Float, Context.Time);
+				Rig->SetControlValue<float>(Pair.Value.Control, float(bFlipped ? (Value > 0.5 ? 0.0 : 1.0) : Value), false, FRigControlModifiedContext(), false);
+			}
+		}
+	};
+	Hierarchy->SetPose(Before);
+	SetSwitches(true);
+	for (const TPair<FName, FTransform>& Pair : Solved)
+	{
+		Hierarchy->SetLocalTransform(ControlKey(Pair.Key), Pair.Value);
+	}
+	Rig->Execute(FRigUnit_BeginExecution::EventName);
+	for (const TPair<FString, FSwitch>& Pair : Switches)
+	{
+		const FLimbBones& Limb = Bones[Pair.Key];
+		if (Limb.IsValid())
+		{
+			UndoRoll(*Hierarchy, Pair.Key, Limb, ControlNames);
+			if (!Limb.Holds(*Hierarchy))
+			{
+				MatchFK(*Hierarchy, Pair.Key, Limb, ControlNames);
+			}
+			ReadSolved(Pair.Key);
 		}
 	}
+	SetSwitches(false);
 	Hierarchy->SetPose(Before);
 
 	const FScopedTransaction Transaction(LOCTEXT("SwitchIKFK", "Switch IK/FK"));

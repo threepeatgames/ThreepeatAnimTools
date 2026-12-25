@@ -8,6 +8,7 @@
 class AActor;
 class ISequencer;
 class UControlRig;
+class URigHierarchy;
 class UMovieSceneControlRigParameterTrack;
 class USkeletalMeshComponent;
 
@@ -35,6 +36,15 @@ namespace TatoolsPrivate
 		FString GetLabel() const;
 	};
 
+	/**
+	 * What tells one kind of rig from another. The class for rigs made as Blueprints. Rigs saved as the asset type
+	 * of 5.8 and later all share one class, so for those it is the asset.
+	 */
+	FString GetRigPath(const UControlRig& Rig);
+
+	/** The rig's name as the Content Browser shows it. */
+	FString GetRigName(const UControlRig& Rig);
+
 	/** Every Control Rig in the open Level Sequence. */
 	TArray<FRigInfo> GetRigs();
 
@@ -46,4 +56,13 @@ namespace TatoolsPrivate
 
 	/** "hand_l_ik_ctrl" to "hand_r_ik_ctrl" and back. Returns the same name when it has no side. */
 	FName MirrorName(const FName& Name);
+
+	/**
+	 * The same control on the other side of this rig, or the same name when there is none. Modular rigs put the module
+	 * first and give each side its own, so "Arm/hand_l_ctrl" pairs with "Arm_1/hand_r_ctrl".
+	 */
+	FName FindMirror(const URigHierarchy& Hierarchy, const FName& Name);
+
+	/** "Arm_1/hand_r_ctrl" to "hand_r_ctrl". Names in rigs without modules stay as they are. */
+	FName WithoutModule(const FName& Name);
 }
