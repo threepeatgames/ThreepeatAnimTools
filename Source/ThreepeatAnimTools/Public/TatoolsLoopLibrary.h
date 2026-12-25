@@ -113,6 +113,13 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
 	bool bFindLimits = true;
 
+	/**
+	 * When the planted feet slide along with the travel, first make the character travel as far as its legs step, so
+	 * that holding the feet does not stretch the legs. Keeps the start, the direction and the height.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "bFindLimits"))
+	bool bMatchTravel = true;
+
 	/** A planted foot moves slower than this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "!bFindLimits", ClampMin = "0.1", Units = "CentimetersPerSecond"))
 	float MaxSpeed = 20.f;
@@ -128,6 +135,34 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 	/** The IK controls that place the feet. For modular rigs, leave out the module. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
 	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl") };
+};
+
+/** What Clean Up Take does, in this order. */
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsCleanUpSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up")
+	bool bSmooth = true;
+
+	/** Lower removes more shaking, and also softens fast moves such as hits and foot plants. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up", meta = (EditCondition = "bSmooth", ClampMin = "0.5", Units = "Hz"))
+	float SmoothCutoffHz = 8.f;
+
+	/** Holds planted feet still, after matching the travel to the steps when that is on under Feet. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up")
+	bool bLockFeet = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up", meta = (EditCondition = "bLockFeet"))
+	FTatoolsFootLockSettings Feet;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up")
+	bool bReduceKeys = true;
+
+	/** How far a curve may move when keys are taken out: centimeters, degrees, and a hundredth of it for scales and sliders. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Clean up", meta = (EditCondition = "bReduceKeys", ClampMin = "0.0"))
+	float KeyTolerance = 0.1f;
 };
 
 /** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */
@@ -195,6 +230,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
 	static bool ReduceSequencerKeys(float Tolerance, FString& OutMessage);
+
+	/**
+	 * Smooths the keys, matches the travel to the steps, holds planted feet still and takes out spare keys, over the
+	 * same range and as one undo step. Changes the whole rig, whatever is selected. Steps that do not apply are skipped,
+	 * and OutMessage says why. When a step goes wrong, every key stays as it was.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static bool CleanUpTake(const FTatoolsCleanUpSettings& Settings, FString& OutMessage);
 
 	/** Makes a copy of an Anim Sequence without the shaking. The original is not changed. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")

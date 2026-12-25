@@ -11,15 +11,18 @@ namespace TatoolsPrivate
 
 	enum class ESnapshotView : uint8
 	{
+		/** The front, or a view from the side or a corner when that shows the controls much better. */
+		Automatic,
 		Front,
 		Back,
 		Left,
-		Right
+		Right,
+		Corner
 	};
 
 	struct FSnapshotOptions
 	{
-		ESnapshotView View = ESnapshotView::Front;
+		ESnapshotView View = ESnapshotView::Automatic;
 		bool bDrawSkeleton = true;
 		/** Also replace the preset's buttons with one per control, placed over the body and in finger grids. */
 		bool bPlaceButtons = false;

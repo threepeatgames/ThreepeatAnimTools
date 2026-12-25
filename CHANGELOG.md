@@ -8,8 +8,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 ### Added
 - **Tatools Preset Picker** (Tools > Tatools): a new picker with one preset per kind of character.
   - Edit layout mode: move, add, recolor and delete buttons and selection sets, with undo.
-  - *New from this rig* photographs the character with its skeleton and places a button for every control, so rigs with their own control names work too.
-  - Backgrounds can be a photo of the character (front, back or side), the level viewport, or a picture file.
+  - *New from this rig* photographs the character with its skeleton and places a button for every control, so rigs with their own control names work too. Animals and machines are photographed from the side or a corner when the front would hide too much.
+  - Backgrounds can be a photo of the character (front, back, side or from a corner), the level viewport, or a picture file.
   - Import and export presets as one `.tatools.json` file with the background included. Project presets are saved in `Config/Tatools/Presets`.
   - Load presets from Data Tables and save them to one. Tables made for the classic picker bring their selection sets along.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
@@ -19,6 +19,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
 - **Switch IK/FK** without changing the pose (#11).
 - **Clean up**: hold planted feet still, also on retargeted clips where every step slides, remove shaking from keys or clips, and take out keys that are not needed.
+- **Clean up take**: one button that smooths the keys, matches the travel to the steps, locks planted feet and reduces keys, with one undo. Also available to Blueprints and Python.
+- **Match travel to steps**, an option of *Lock planted feet*: when a retargeted character travels further, or less far, than its legs step, its travel is corrected first, so that holding the feet does not stretch the legs.
 - **Process many clips**: retarget, smooth and loop the clips selected in the Content Browser.
 - Presets can have several pages, on/off switches and sliders.
 - Modular Control Rigs work in all the new tools.

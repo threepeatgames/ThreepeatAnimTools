@@ -147,6 +147,35 @@ namespace TatoolsCore
 		return Length(Rest) <= Options.MaxSpeed + 0.5 * Length(Drift) && Height <= Options.MaxHeight;
 	}
 
+	/** Finds when a foot is planted. Z is up. Drift is how a planted foot moves at each frame, empty for not at all. */
+	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
+	{
+		std::vector<FContact> Result;
+		const int Count = int(P.size());
+		if (Count < 3)
+		{
+			return Result;
+		}
+		const double Lowest = GetLowest(P);
+		for (int I = 0; I < Count; ++I)
+		{
+			if (!IsPlanted(VelocityAt(P, I, FramesPerSecond), Drift.empty() ? FVec3() : Drift[size_t(I)], P[size_t(I)].Z - Lowest, Options))
+			{
+				continue;
+			}
+			if (!Result.empty() && I - Result.back().Last - 1 <= Options.MaxGap)
+			{
+				Result.back().Last = I;
+			}
+			else
+			{
+				Result.push_back({ I, I });
+			}
+		}
+		Result.erase(std::remove_if(Result.begin(), Result.end(), [&Options](const FContact& C) { return C.Last - C.First + 1 < Options.MinFrames; }), Result.end());
+		return Result;
+	}
+
 	struct FContactFit
 	{
 		FContactOptions Options;
@@ -267,36 +296,88 @@ namespace TatoolsCore
 		{
 			Result.Options.MaxHeight = std::max(Defaults.MaxHeight, Heights[size_t(0.95 * double(Heights.size() - 1))]);
 		}
+
+		// So far the slide is only good to find the steps. Feet roll as they land and lift, so measure it in the middle of each.
+		std::vector<double> Shares;
+		for (const std::vector<FVec3>& Foot : Feet)
+		{
+			for (const FContact& Contact : FindContacts(Foot, FramesPerSecond, Result.Options, Result.Drift))
+			{
+				const int Edge = (Contact.Last - Contact.First) / 4;
+				for (int I = Contact.First + Edge; I <= Contact.Last - Edge; ++I)
+				{
+					const FVec3& T = Travel[size_t(I)];
+					const FVec3 V = VelocityAt(Foot, I, FramesPerSecond);
+					if (Length(T) > 50.0)
+					{
+						Shares.push_back((V.X * T.X + V.Y * T.Y) / (T.X * T.X + T.Y * T.Y));
+					}
+				}
+			}
+		}
+		if (!Shares.empty())
+		{
+			std::sort(Shares.begin(), Shares.end());
+			const double Measured = Shares[Shares.size() / 2];
+			for (FVec3& Drift : Result.Drift)
+			{
+				Drift = { Drift.X * Measured / Result.Slide, Drift.Y * Measured / Result.Slide, 0.0 };
+			}
+			Result.Slide = Measured;
+		}
 		return Result;
 	}
 
-	/** Finds when a foot is planted. Z is up. Drift is how a planted foot moves at each frame, empty for not at all. */
-	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
+	/** The path that a velocity at each frame adds up to. Starts at zero. */
+	inline std::vector<FVec3> PathOf(const std::vector<FVec3>& Velocity, double FramesPerSecond)
 	{
-		std::vector<FContact> Result;
-		const int Count = int(P.size());
-		if (Count < 3)
+		std::vector<FVec3> Path(Velocity.size());
+		for (size_t I = 1; I < Velocity.size(); ++I)
 		{
-			return Result;
+			const FVec3& A = Velocity[I - 1];
+			const FVec3& B = Velocity[I];
+			const FVec3& From = Path[I - 1];
+			const double Scale = 0.5 / FramesPerSecond;
+			Path[I] = { From.X + (A.X + B.X) * Scale, From.Y + (A.Y + B.Y) * Scale, From.Z + (A.Z + B.Z) * Scale };
 		}
-		const double Lowest = GetLowest(P);
-		for (int I = 0; I < Count; ++I)
+		return Path;
+	}
+
+	/**
+	 * What to add to each frame so that the character travels as far as its legs step, and planted feet stay put.
+	 * Moves the whole character, so the pose does not change. Starts at zero, and is empty when the steps are clean.
+	 */
+	inline std::vector<FVec3> MatchTravel(const FContactFit& Fit, double FramesPerSecond)
+	{
+		std::vector<FVec3> Offsets = PathOf(Fit.Drift, FramesPerSecond);
+		for (FVec3& Offset : Offsets)
 		{
-			if (!IsPlanted(VelocityAt(P, I, FramesPerSecond), Drift.empty() ? FVec3() : Drift[size_t(I)], P[size_t(I)].Z - Lowest, Options))
-			{
-				continue;
-			}
-			if (!Result.empty() && I - Result.back().Last - 1 <= Options.MaxGap)
-			{
-				Result.back().Last = I;
-			}
-			else
-			{
-				Result.push_back({ I, I });
-			}
+			Offset = { -Offset.X, -Offset.Y, 0.0 };
 		}
-		Result.erase(std::remove_if(Result.begin(), Result.end(), [&Options](const FContact& C) { return C.Last - C.First + 1 < Options.MinFrames; }), Result.end());
-		return Result;
+		return Offsets;
+	}
+
+	/** How much of a path over the ground goes along with Travel: 1 when it keeps up, 0 when it stays behind. */
+	inline double TravelShare(const std::vector<FVec3>& Path, const std::vector<FVec3>& Travel)
+	{
+		const size_t Count = std::min(Path.size(), Travel.size());
+		FVec3 PathMean, TravelMean;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			PathMean.X += Path[I].X / double(Count);
+			PathMean.Y += Path[I].Y / double(Count);
+			TravelMean.X += Travel[I].X / double(Count);
+			TravelMean.Y += Travel[I].Y / double(Count);
+		}
+		// Compares every frame, not only the ends, so a walk in a circle counts too.
+		double Along = 0.0, Total = 0.0;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			const double X = Travel[I].X - TravelMean.X, Y = Travel[I].Y - TravelMean.Y;
+			Along += (Path[I].X - PathMean.X) * X + (Path[I].Y - PathMean.Y) * Y;
+			Total += X * X + Y * Y;
+		}
+		return Total > 1e-9 ? Along / Total : 0.0;
 	}
 
 	/**

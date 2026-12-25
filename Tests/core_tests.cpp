@@ -161,9 +161,42 @@ static void TestLayout()
 	CHECK(ClassifyControl("ring_ctrl").Digit == -1);
 	CHECK(ClassifyControl("foot_r_ik_ctrl").Side == ESide::Right);
 	CHECK(ClassifyControl("Foot_1/LeftFoot_heel_ctrl").Side == ESide::Left);
+	C = ClassifyControl("L Index/FK 0");
+	CHECK(C.Side == ESide::Left && C.Digit == 1 && C.Segment == 0);
+	CHECK(ClassifyControl("L Arm/FK 1").Digit == -1 && ClassifyControl("Spine/FK 1").Digit == -1);
+	CHECK(ClassifyControl("L Arm/IK").Side == ESide::Left && MirrorSide("L Arm/IK") == "R Arm/IK");
 	CHECK(ClassifyControl("Arm_1/hand_r_ctrl").Side == ESide::Right);
 	C = ClassifyControl("RightHandIndex2");
 	CHECK(C.Side == ESide::Right && C.Digit == 1 && C.Segment == 2);
+
+	// Rigs name their sides in many ways.
+	const char* const Pairs[][2] = { { "hand_l_ik_ctrl", "hand_r_ik_ctrl" }, { "L_Thigh_FK_ctrl", "R_Thigh_FK_ctrl" }, { "Arm_L_Fk1_Ctl", "Arm_R_Fk1_Ctl" },
+		{ "LeftHandIndex1", "RightHandIndex1" }, { "FrontLeftFoot", "FrontRightFoot" }, { "leg_bk_04_l_pv_ctrl", "leg_bk_04_r_pv_ctrl" }, { "footL", "footR" },
+		{ "LFoot_ctrl", "RFoot_ctrl" }, { "foot_l", "foot_r" }, { "Arm.L", "Arm.R" }, { "leg_fl_ctrl", "leg_fr_ctrl" }, { "LEFT_ARM", "RIGHT_ARM" }, { "toe_fr_01_l_ctrl", "toe_fr_01_r_ctrl" } };
+	for (const char* const (&Pair)[2] : Pairs)
+	{
+		CHECK(MirrorSide(Pair[0]) == Pair[1] && MirrorSide(Pair[1]) == Pair[0]);
+		CHECK(ClassifyControl(Pair[0]).Side == ESide::Left && ClassifyControl(Pair[1]).Side == ESide::Right);
+	}
+	for (const char* const Name : { "spine_01_ctrl", "root_ctrl", "tail_ctrl", "bright_ctrl", "upright_ctrl", "head_global_ctrl", "Pelvis_ctrl", "LOD0", "ctrl_FK" })
+	{
+		CHECK(MirrorSide(Name) == Name && ClassifyControl(Name).Side == ESide::Center);
+	}
+	bool bGuess = false;
+	MirrorSide("hatch_fr_ctrl", &bGuess);
+	CHECK(bGuess);
+	MirrorSide("hatch_fr_l_ctrl", &bGuess);
+	CHECK(!bGuess);
+
+	// The front unless another view is much clearer.
+	CHECK(CountOverlaps({ { 0, 0, 22, 22 }, { 10, 10, 22, 22 }, { 40, 0, 22, 22 } }) == 1);
+	CHECK(PickView({ 100, 80, 70 }, 180, 40) == 0);
+	CHECK(PickView({ 0, 0, 0 }, 180, 40) == 0);
+	CHECK(PickView({ 300, 120, 60 }, 90, 80) == 2);
+	CHECK(PickView({ 300, 60, 120 }, 90, 80) == 1);
+	// But never the front of something long, however the buttons fall.
+	CHECK(PickView({ 330, 1180, 700 }, 200, 1760) == 2);
+	CHECK(PickView({ 0, 0, 0 }, 100, 200) == 1);
 
 	// 30 controls on top of each other must separate and stay on the canvas.
 	std::vector<FLayoutBox> B(30, FLayoutBox{ 500, 400, 26, 26 });
@@ -299,6 +332,11 @@ static void TestFitContacts()
 			}
 		}
 	}
+	// The slide is measured, not rounded to the nearest guess, or the travel comes out too short.
+	for (const double Slide : { 0.27, 0.33, 0.41, 0.48 })
+	{
+		NEAR(FitContacts(MakeWalk(300.0, 300.0 * (1.0 - Slide)), 30.0, FContactOptions()).Slide, Slide, 0.01);
+	}
 	// A walk on the spot has no planted feet, and standing still has no slide.
 	const std::vector<std::vector<FVec3>> InPlace = MakeWalk(0.0, 300.0);
 	const FContactFit Fit = FitContacts(InPlace, 30.0, FContactOptions());
@@ -308,6 +346,82 @@ static void TestFitContacts()
 	CHECK(FindContacts(Still[0], 30.0, FContactOptions()).size() == 1);
 	CHECK(FitContacts({}, 30.0, FContactOptions()).Drift.empty());
 	CHECK(FitContacts({ Still[0], {} }, 30.0, FContactOptions()).Drift.empty());
+}
+
+static void TestMatchTravel()
+{
+	// Travel at twice or half the speed of the legs. Turned: the same walk along a quarter circle.
+	for (const double StepSpeed : { 150.0, 600.0 })
+	{
+		for (const double Turned : { 0.0, 0.5 * Pi })
+		{
+			std::vector<std::vector<FVec3>> Feet = MakeWalk(300.0, StepSpeed);
+			const int Count = int(Feet[0].size());
+			std::vector<FVec3> Body(static_cast<size_t>(Count));
+			for (int I = 0; I < Count; ++I)
+			{
+				const double A = Turned * I / double(Count - 1), Along = 300.0 * I / 30.0;
+				const double Radius = Turned > 0.0 ? 300.0 * (Count - 1) / 30.0 / Turned : 0.0;
+				FVec3& B = Body[size_t(I)];
+				B = Turned > 0.0 ? FVec3{ Radius * std::sin(A), Radius * (1.0 - std::cos(A)), 90.0 } : FVec3{ Along, 0.0, 90.0 };
+				for (std::vector<FVec3>& Foot : Feet)
+				{
+					FVec3& P = Foot[size_t(I)];
+					const double X = P.X - Along, Y = P.Y - 10.0;
+					P = { B.X + X * std::cos(A) - Y * std::sin(A), B.Y + X * std::sin(A) + Y * std::cos(A), P.Z };
+				}
+			}
+			const FContactFit Fit = FitContacts(Feet, 30.0, FContactOptions());
+			const std::vector<FVec3> O = MatchTravel(Fit, 30.0);
+			CHECK(int(O.size()) == Count);
+			if (int(O.size()) != Count) continue;
+			NEAR(O[0].X, 0.0, 1e-12); // starts where it did
+			NEAR(O[0].Y, 0.0, 1e-12);
+			double Before = 0.0, After = 0.0, MovedAlone = 0.0, MovedMatched = 0.0;
+			int Frames = 0;
+			for (const std::vector<FVec3>& P : Feet)
+			{
+				std::vector<FVec3> Q = P;
+				for (int I = 0; I < Count; ++I)
+				{
+					NEAR(O[size_t(I)].Z, 0.0, 1e-12); // height is kept
+					Q[size_t(I)].X += O[size_t(I)].X;
+					Q[size_t(I)].Y += O[size_t(I)].Y;
+				}
+				const std::vector<FContact> C = FindContacts(P, 30.0, Fit.Options, Fit.Drift);
+				for (const FContact& Contact : C)
+				{
+					for (int I = Contact.First + 2; I <= Contact.Last - 2; ++I)
+					{
+						Before += Length(VelocityAt(P, I, 30.0));
+						After += Length(VelocityAt(Q, I, 30.0));
+						++Frames;
+					}
+				}
+				const std::vector<FVec3> Alone = LockOffsets(P, C, 4.5), Matched = LockOffsets(Q, C, 4.5);
+				for (int I = 0; I < Count; ++I)
+				{
+					MovedAlone = std::max(MovedAlone, Length(Alone[size_t(I)]));
+					MovedMatched = std::max(MovedMatched, Length(Matched[size_t(I)]));
+				}
+			}
+			CHECK(Frames > 0 && After < 0.2 * Before);
+			CHECK(MovedMatched < 0.4 * MovedAlone); // so the legs hardly have to stretch
+			// The body carries the travel. A foot on the ground beside the path does not.
+			const std::vector<FVec3> Drift = PathOf(Fit.Drift, 30.0);
+			NEAR(TravelShare(Body, Drift) * Fit.Slide, 1.0, 0.1);
+			NEAR(TravelShare(std::vector<FVec3>(size_t(Count), FVec3{ 7.0, 3.0, 0.0 }), Drift), 0.0, 1e-9);
+		}
+	}
+	// Clean steps, a walk on the spot and nothing at all are left alone.
+	CHECK(MatchTravel(FitContacts(MakeWalk(300.0, 300.0), 30.0, FContactOptions()), 30.0).empty());
+	CHECK(MatchTravel(FitContacts(MakeWalk(0.0, 300.0), 30.0, FContactOptions()), 30.0).empty());
+	CHECK(MatchTravel(FContactFit(), 30.0).empty());
+	NEAR(TravelShare({}, {}), 0.0, 1e-12);
+	// A full circle ends where it began, and still counts as travel.
+	std::vector<FVec3> Circle;
+	for (int I = 0; I <= 60; ++I) Circle.push_back({ 100.0 * std::sin(2.0 * Pi * I / 60.0), 100.0 * std::cos(2.0 * Pi * I / 60.0), 0.0 });
+	NEAR(TravelShare(Circle, Circle), 1.0, 1e-9);
 }
 
 static void TestLineUp()
@@ -385,6 +499,7 @@ int main()
 	TestSmooth();
 	TestFootLock();
 	TestFitContacts();
+	TestMatchTravel();
 	TestLineUp();
 	TestMirror();
 	if (Failures) std::printf("%d checks failed\n", Failures); else std::printf("all core tests passed\n");

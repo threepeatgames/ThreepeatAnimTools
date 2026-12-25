@@ -1110,316 +1110,704 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	return true;
 }
 
+namespace TatoolsLoop
+{
+	/** The rig, section and frames that a clean-up tool works on. */
+	struct FTake
+	{
+		TSharedPtr<ISequencer> Sequencer;
+		TatoolsPrivate::FRigInfo Rig;
+		UMovieSceneSection* Section = nullptr;
+		FFrameNumber First, Last, Step;
+		int32 NumFrames = 0;
+		double FramesPerSecond = 30.0;
+		/** Every frame, both ends included. */
+		TArray<FFrameNumber> Times;
+
+		bool Open(int32 MinFrames, FString& OutMessage)
+		{
+			Sequencer = TatoolsPrivate::GetActiveSequencer();
+			if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
+			{
+				OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
+				return false;
+			}
+			if (!GetRange(*Sequencer, MinFrames, First, NumFrames))
+			{
+				OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
+				return false;
+			}
+			Step = GetStep(*Sequencer);
+			Last = First + Frames(Step, NumFrames);
+			FramesPerSecond = Sequencer->GetFocusedDisplayRate().AsDecimal();
+			for (int32 Index = 0; Index <= NumFrames; ++Index)
+			{
+				Times.Add(First + Frames(Step, Index));
+			}
+			return true;
+		}
+
+		/** Call right before the first change. */
+		void Modify() const
+		{
+			Section->SetFlags(RF_Transactional);
+			Section->Modify();
+		}
+
+		void Changed() const
+		{
+			Section->MarkAsChanged(); // Reading world positions makes Sequencer cache the keys.
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	};
+
+	enum class EStep : uint8
+	{
+		Done,
+		/** There was nothing for it to do. The keys are as they were. */
+		Skipped,
+		/** Something went wrong, and the keys may be half changed. */
+		Failed
+	};
+
+	/** Runs one tool as one undo step, and leaves no undo step behind when it changed nothing. */
+	static bool RunAlone(const FText& Name, FString& OutMessage, TFunctionRef<EStep(FText&)> Run)
+	{
+		FScopedTransaction Transaction(Name);
+		FText Message;
+		const EStep Result = Run(Message);
+		if (Result != EStep::Done)
+		{
+			Transaction.Cancel();
+		}
+		OutMessage = Message.ToString();
+		return Result == EStep::Done;
+	}
+
+	/** A copy of the section's curves, to put back when a later step fails. */
+	struct FSavedCurves
+	{
+		TArray<TPair<FMovieSceneFloatChannel*, FMovieSceneFloatChannel>> Curves;
+
+		explicit FSavedCurves(const TArray<FMovieSceneFloatChannel*>& Channels)
+		{
+			for (FMovieSceneFloatChannel* Channel : Channels)
+			{
+				Curves.Emplace(Channel, *Channel);
+			}
+		}
+
+		void Restore() const
+		{
+			for (const TPair<FMovieSceneFloatChannel*, FMovieSceneFloatChannel>& Pair : Curves)
+			{
+				*Pair.Key = Pair.Value;
+			}
+		}
+	};
+
+	/** The legs that use FK at some point in the range. The IK controls do not move those. */
+	static TArray<FText> GetLegsInFK(const FTake& Take)
+	{
+		TArray<FText> Result;
+		for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Take.Section, TSet<FName>()))
+		{
+			const FString Name = TatoolsPrivate::WithoutModule(Pair.Key).ToString().ToLower();
+			if (!Name.StartsWith(TEXT("leg_")) || !Name.Contains(TEXT("fk_ik")))
+			{
+				continue;
+			}
+			for (const FFrameNumber Time : Take.Times)
+			{
+				bool bIK = true;
+				if (Pair.Value->Evaluate(FFrameTime(Time), bIK) && !bIK)
+				{
+					Result.Add(FText::FromName(Pair.Key));
+					break;
+				}
+			}
+		}
+		return Result;
+	}
+
+	// ---------------------------------------------------------------- Feet and travel
+
+	/** A control, where it is in the scene at every frame, and what carries it there. */
+	struct FTracked
+	{
+		FName Name;
+		FControlChannels Channels;
+		TArray<FTransform> World;
+		/** The keys are in the space of whatever carries the control at that frame. */
+		TArray<FTransform> Parent;
+
+		bool Read(const FTake& Take, FName InName, const FControlChannels& InChannels)
+		{
+			Name = InName;
+			Channels = InChannels;
+			World = UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(Take.Section->GetTypedOuter<ULevelSequence>(), Take.Rig.Rig.Get(), Name, Take.Times, EMovieSceneTimeUnit::TickResolution);
+			if (World.Num() != Take.Times.Num())
+			{
+				return false;
+			}
+			Parent.Reset();
+			for (int32 Index = 0; Index < World.Num(); ++Index)
+			{
+				const FVec3 Location = Sample3(Channels.Location, Take.Times[Index]);
+				const FVec3 Rotation = Sample3(Channels.Rotation, Take.Times[Index]);
+				const FTransform Local(FRotator(Rotation.Y, Rotation.Z, Rotation.X), FVector(Location.X, Location.Y, Location.Z));
+				Parent.Add(Local.Inverse() * World[Index]);
+			}
+			return true;
+		}
+
+		std::vector<FVec3> GetPath() const
+		{
+			std::vector<FVec3> Path;
+			for (const FTransform& Transform : World)
+			{
+				Path.push_back({ Transform.GetLocation().X, Transform.GetLocation().Y, Transform.GetLocation().Z });
+			}
+			return Path;
+		}
+
+		/** Where the control would go if only its parent moved. */
+		std::vector<FVec3> GetCarriedPath() const
+		{
+			const FVector Start = Parent[0].InverseTransformPosition(World[0].GetLocation());
+			std::vector<FVec3> Path;
+			for (const FTransform& Transform : Parent)
+			{
+				const FVector Point = Transform.TransformPosition(Start);
+				Path.push_back({ Point.X, Point.Y, Point.Z });
+			}
+			return Path;
+		}
+
+		/**
+		 * Moves the control through the scene by an offset at each frame. With bMoveLater, the keys after the range move
+		 * along by the last offset, so that the character does not jump there. OutMovedLater tells if there were any.
+		 */
+		void AddWorldOffsets(const FTake& Take, const std::vector<FVec3>& Offsets, bool bMoveLater, bool& bOutMovedLater)
+		{
+			TArray<FVector> InParent;
+			for (int32 Index = 0; Index < Parent.Num(); ++Index)
+			{
+				const FVec3& Offset = Offsets[size_t(Index)];
+				InParent.Add(Parent[Index].InverseTransformVector(FVector(Offset.X, Offset.Y, Offset.Z)));
+			}
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				FMovieSceneFloatChannel* Channel = Channels.Location[Axis];
+				double Largest = 0.0;
+				for (const FVector& Offset : InParent)
+				{
+					Largest = FMath::Max(Largest, FMath::Abs(Offset[Axis]));
+				}
+				if (!Channel || Largest < 1e-4)
+				{
+					continue;
+				}
+				AddOffset(Channel, Take.First, Take.Last, Take.Step, [&](FFrameNumber Time)
+				{
+					return InParent[(Time - Take.First).Value / Take.Step.Value][Axis];
+				});
+				if (bMoveLater)
+				{
+					TMovieSceneChannelData<FMovieSceneFloatValue> Data = Channel->GetData();
+					for (int32 Index = 0; Index < Data.GetTimes().Num(); ++Index)
+					{
+						if (Data.GetTimes()[Index] > Take.Last)
+						{
+							Data.GetValues()[Index].Value += float(InParent.Last()[Axis]);
+							bOutMovedLater = true;
+						}
+					}
+					Channel->AutoSetTangents();
+				}
+			}
+		}
+	};
+
+	/**
+	 * Moves the whole character so that it travels as far as its legs step. Only the controls that carry the character
+	 * change, which can be the root or the hips, feet and hands together. Returns false, with every key as it was, when
+	 * the character does not travel as one.
+	 */
+	static bool ApplyTravel(const FTake& Take, const FContactFit& Fit, const TArray<FTracked>& Feet, const std::vector<FVec3>& Offsets, bool& bOutMovedLater)
+	{
+		const std::vector<FVec3> Drift = PathOf(Fit.Drift, Take.FramesPerSecond);
+		double Reach = 0.0;
+		for (const FVec3& Point : Drift)
+		{
+			Reach = FMath::Max(Reach, Length(Point) / FMath::Abs(Fit.Slide));
+		}
+		auto Share = [&](const std::vector<FVec3>& Path) { return TravelShare(Path, Drift) * Fit.Slide; };
+
+		TArray<FTracked> Carriers;
+		TSet<FName> FollowsTravel;
+		for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Take.Section, TSet<FName>()))
+		{
+			// Reading world positions is slow, so look at the control's own keys first.
+			FVector Lowest(UE_BIG_NUMBER), Highest(-UE_BIG_NUMBER);
+			for (const FFrameNumber Time : Take.Times)
+			{
+				const FVec3 Location = Sample3(Pair.Value.Location, Time);
+				Lowest = Lowest.ComponentMin(FVector(Location.X, Location.Y, Location.Z));
+				Highest = Highest.ComponentMax(FVector(Location.X, Location.Y, Location.Z));
+			}
+			const FTracked* Known = Feet.FindByPredicate([&](const FTracked& Foot) { return Foot.Name == Pair.Key; });
+			if (!Known && (Highest - Lowest).Size() < 0.3 * Reach)
+			{
+				continue;
+			}
+			FTracked Control;
+			if (Known)
+			{
+				Control = *Known;
+			}
+			else if (!Control.Read(Take, Pair.Key, Pair.Value))
+			{
+				return false;
+			}
+			const std::vector<FVec3> Carried = Control.GetCarriedPath();
+			std::vector<FVec3> Own = Control.GetPath();
+			for (size_t Index = 0; Index < Own.size(); ++Index)
+			{
+				Own[Index] = { Own[Index].X - Carried[Index].X, Own[Index].Y - Carried[Index].Y, 0.0 };
+			}
+			if (Share(Carried) > 0.5)
+			{
+				FollowsTravel.Add(Pair.Key); // Moves along with a carrier.
+			}
+			else if (Share(Own) > 0.5)
+			{
+				FollowsTravel.Add(Pair.Key);
+				Carriers.Add(MoveTemp(Control));
+			}
+		}
+		if (Carriers.Num() == 0 || Feet.ContainsByPredicate([&](const FTracked& Foot) { return !FollowsTravel.Contains(Foot.Name); }))
+		{
+			return false;
+		}
+
+		TArray<FMovieSceneFloatChannel*> Channels;
+		for (const FTracked& Carrier : Carriers)
+		{
+			for (FMovieSceneFloatChannel* Channel : Carrier.Channels.Location)
+			{
+				if (Channel)
+				{
+					Channels.Add(Channel);
+				}
+			}
+		}
+		const FSavedCurves Saved(Channels);
+		Take.Modify();
+		for (FTracked& Carrier : Carriers)
+		{
+			Carrier.AddWorldOffsets(Take, Offsets, true, bOutMovedLater);
+			UE_LOG(LogTatools, Verbose, TEXT("Matched the travel of %s."), *Carrier.Name.ToString());
+		}
+		Take.Changed();
+
+		// Rigs can tie their controls together in many ways, so check that the feet really went along.
+		for (const FTracked& Foot : Feet)
+		{
+			FTracked Now;
+			bool bFollowed = Now.Read(Take, Foot.Name, Foot.Channels);
+			for (int32 Index = 0; bFollowed && Index < Now.World.Num(); ++Index)
+			{
+				const FVec3& Offset = Offsets[size_t(Index)];
+				bFollowed = FVector::Dist(Now.World[Index].GetLocation(), Foot.World[Index].GetLocation() + FVector(Offset.X, Offset.Y, Offset.Z)) < 1.0;
+			}
+			if (!bFollowed)
+			{
+				UE_LOG(LogTatools, Warning, TEXT("%s did not follow the travel, so the travel was left as it was."), *Foot.Name.ToString());
+				Saved.Restore();
+				Take.Changed();
+				bOutMovedLater = false;
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static EStep LockFeetStep(const FTake& Take, const FTatoolsFootLockSettings& Settings, FText& OutMessage)
+	{
+		// No names would mean every control on the rig.
+		if (Settings.FootControls.Num() == 0)
+		{
+			OutMessage = LOCTEXT("MsgAddTheNamesOfTheFeet", "Add the names of the feet under Foot Controls.");
+			return EStep::Skipped;
+		}
+		TArray<FTracked> Feet;
+		std::vector<std::vector<FVec3>> Paths;
+		for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Take.Section, TSet<FName>(Settings.FootControls)))
+		{
+			if (!IsAnimated(Pair.Value.Location[0]) || !IsAnimated(Pair.Value.Location[1]) || !IsAnimated(Pair.Value.Location[2]))
+			{
+				continue;
+			}
+			// A foot is planted on the ground, not on the rig. After inserting a clip the root control carries the
+			// travel, so in the control's own space a planted foot slides backwards. Work in world space.
+			FTracked Foot;
+			if (!Foot.Read(Take, Pair.Key, Pair.Value))
+			{
+				OutMessage = FText::Format(LOCTEXT("MsgCouldNotReadControl", "Sequencer could not tell where {0} is."), FText::FromName(Pair.Key));
+				return EStep::Failed;
+			}
+			Paths.push_back(Foot.GetPath());
+			Feet.Add(MoveTemp(Foot));
+		}
+
+		FContactFit Fit;
+		if (Settings.bFindLimits)
+		{
+			Fit = FitContacts(Paths, Take.FramesPerSecond, FContactOptions());
+			if (Fit.Drift.empty())
+			{
+				// Turning a finished walk also turns the planted feet around the hips, which takes them just over the plain limit.
+				Fit.Options.MaxSpeed = 30.0;
+			}
+		}
+		else
+		{
+			Fit.Options.MaxSpeed = Settings.MaxSpeed;
+			Fit.Options.MaxHeight = Settings.MaxHeight;
+		}
+		std::vector<std::vector<FContact>> FootContacts;
+		int32 NumContacts = 0;
+		for (const std::vector<FVec3>& Path : Paths)
+		{
+			FootContacts.push_back(FindContacts(Path, Take.FramesPerSecond, Fit.Options, Fit.Drift));
+			NumContacts += int32(FootContacts.back().size());
+		}
+		if (NumContacts == 0)
+		{
+			OutMessage = Feet.Num() == 0 ? LOCTEXT("MsgNoIKFootControlsWithKeys", "No IK foot controls with keys were found. Check the names under Foot Controls, and that the legs use IK.")
+				: Settings.bFindLimits ? LOCTEXT("MsgNoPlantedFeetFound", "No planted feet found in this range. If this is an in-place loop, lock the feet before taking the travel out. Otherwise turn off Find Limits and raise Max Speed or Max Height.")
+				: LOCTEXT("MsgNoPlantedFeetFoundInThis", "No planted feet found in this range. Raise Max Speed or Max Height, or keep the travel if this is an in-place loop.");
+			return EStep::Skipped;
+		}
+
+		// The IK controls only move the leg while it is in IK, so with FK they do not show how the legs step.
+		const TArray<FText> LegsInFK = GetLegsInFK(Take);
+		bool bMatched = false, bMovedLater = false;
+		if (Settings.bMatchTravel && !Fit.Drift.empty() && LegsInFK.Num() == 0)
+		{
+			const std::vector<FVec3> Offsets = MatchTravel(Fit, Take.FramesPerSecond);
+			bMatched = ApplyTravel(Take, Fit, Feet, Offsets, bMovedLater);
+			for (size_t Foot = 0; bMatched && Foot < Paths.size(); ++Foot)
+			{
+				for (size_t Index = 0; Index < Offsets.size(); ++Index)
+				{
+					Paths[Foot][Index].X += Offsets[Index].X;
+					Paths[Foot][Index].Y += Offsets[Index].Y;
+				}
+			}
+		}
+
+		Take.Modify();
+		int32 NumFeet = 0;
+		for (int32 Index = 0; Index < Feet.Num(); ++Index)
+		{
+			const std::vector<FContact>& Contacts = FootContacts[size_t(Index)];
+			if (!Contacts.empty())
+			{
+				bool bUnused = false;
+				Feet[Index].AddWorldOffsets(Take, LockOffsets(Paths[size_t(Index)], Contacts, Settings.BlendSeconds * Take.FramesPerSecond), false, bUnused);
+				++NumFeet;
+			}
+		}
+		Take.Changed();
+
+		TArray<FText> Parts;
+		if (bMatched)
+		{
+			Parts.Add(FText::Format(Fit.Slide > 0.0
+				? LOCTEXT("MsgShortenedTravel", "The character traveled further than its legs step, so its travel is now {0} shorter.")
+				: LOCTEXT("MsgLengthenedTravel", "The character traveled less far than its legs step, so its travel is now {0} longer."), FText::AsPercent(FMath::Abs(Fit.Slide))));
+			if (bMovedLater)
+			{
+				Parts.Add(LOCTEXT("MsgLaterKeysMoved", "Its keys after the range moved along."));
+			}
+		}
+		Parts.Add(FText::Format(LOCTEXT("MsgLockedStepsOnFeet", "Locked {0} steps on {1} feet."), FText::AsNumber(NumContacts), FText::AsNumber(NumFeet)));
+		if (!bMatched && !Fit.Drift.empty())
+		{
+			Parts.Add(FText::Format(Fit.Slide > 0.0
+				? LOCTEXT("MsgTravelsFurther", "The character travels further than its legs step: the feet slid along with {0} of the travel. Check that the legs do not stretch.")
+				: LOCTEXT("MsgTravelsLess", "The character travels less far than its legs step: the feet slid back by {0} of the travel. Check that the legs do not stretch."),
+				FText::AsPercent(FMath::Abs(Fit.Slide))));
+			if (Settings.bMatchTravel && LegsInFK.Num() == 0)
+			{
+				Parts.Add(LOCTEXT("MsgTravelNotMatched", "The travel could not be matched, because this rig does not move as one."));
+			}
+		}
+		for (const FText& Leg : LegsInFK)
+		{
+			Parts.Add(FText::Format(LOCTEXT("MsgLegIsInFK", "{0} is set to FK, so that leg will not follow until you switch it to IK."), Leg));
+		}
+		OutMessage = FText::Join(FText::AsCultureInvariant(TEXT(" ")), Parts);
+		return EStep::Done;
+	}
+
+	// ---------------------------------------------------------------- Smoothing and key reduction
+
+	/** Changes every control when Only is empty. */
+	static EStep SmoothStep(const FTake& Take, double CutoffHz, const TSet<FName>& Only, FText& OutMessage)
+	{
+		TMap<FName, FControlChannels> Controls = GetControlChannels(Take.Section, Only);
+		bool bAnyKeys = false;
+		for (const TPair<FName, FControlChannels>& Pair : Controls)
+		{
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				bAnyKeys |= IsAnimated(Pair.Value.Location[Axis]) || IsAnimated(Pair.Value.Rotation[Axis]);
+			}
+		}
+		if (!bAnyKeys)
+		{
+			OutMessage = LOCTEXT("MsgThereAreNoKeysToSmooth", "There are no keys to smooth.");
+			return EStep::Skipped;
+		}
+		Take.Modify();
+
+		int32 NumChanged = 0;
+		auto SmoothChannels = [&](FMovieSceneFloatChannel* const* Channels, int32 Num, bool bAngles)
+		{
+			std::vector<double> Before[3], After[3];
+			for (int32 Index = 0; Index <= Take.NumFrames; ++Index)
+			{
+				FVec3 Value;
+				double* const Values[3] = { &Value.X, &Value.Y, &Value.Z };
+				for (int32 Axis = 0; Axis < Num; ++Axis)
+				{
+					*Values[Axis] = Sample(Channels[Axis], Take.Times[Index]);
+					Before[Axis].push_back(*Values[Axis]);
+				}
+				if (bAngles && Index > 0)
+				{
+					// A jump from 180 to -180 is no movement, and must not be smoothed into a spin.
+					Value = NearestEuler(Value, { After[0].back(), After[1].back(), After[2].back() });
+				}
+				for (int32 Axis = 0; Axis < Num; ++Axis)
+				{
+					After[Axis].push_back(*Values[Axis]);
+				}
+			}
+			// Keys after the range still count their turns the old way. Unless the curves meet them, write every value like it was.
+			bool bOldTurns = false;
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				bOldTurns |= IsAnimated(Channels[Axis]) && Channels[Axis]->GetTimes().Last() > Take.Last && FMath::Abs(After[Axis].back() - Before[Axis].back()) > 1.0;
+			}
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				const std::vector<double> Continuous = After[Axis];
+				SmoothSeries(After[Axis], CutoffHz, Take.FramesPerSecond);
+				for (int32 Index = 0; Index <= Take.NumFrames; ++Index)
+				{
+					// Fade in at both ends so the range still meets the keys around it.
+					const double Fade = FMath::Clamp(FMath::Min(Index, Take.NumFrames - Index) / 3.0, 0.0, 1.0);
+					After[Axis][Index] = FMath::Lerp(Continuous[Index], After[Axis][Index], Fade);
+				}
+			}
+			for (int32 Index = 0; bAngles && bOldTurns && Index <= Take.NumFrames; ++Index)
+			{
+				const FVec3 Value = NearestEuler({ After[0][Index], After[1][Index], After[2][Index] }, { Before[0][Index], Before[1][Index], Before[2][Index] });
+				After[0][Index] = Value.X;
+				After[1][Index] = Value.Y;
+				After[2][Index] = Value.Z;
+			}
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				if (!IsAnimated(Channels[Axis]))
+				{
+					continue;
+				}
+				AddOffset(Channels[Axis], Take.First, Take.Last, Take.Step, [&](FFrameNumber Time)
+				{
+					const int32 Index = (Time - Take.First).Value / Take.Step.Value;
+					return After[Axis][Index] - Before[Axis][Index];
+				});
+				++NumChanged;
+			}
+		};
+		for (TPair<FName, FControlChannels>& Pair : Controls)
+		{
+			FControlChannels& Control = Pair.Value;
+			for (FMovieSceneFloatChannel* Channel : Control.Location)
+			{
+				SmoothChannels(&Channel, 1, false);
+			}
+			if (IsAnimated(Control.Rotation[0]) && IsAnimated(Control.Rotation[1]) && IsAnimated(Control.Rotation[2]))
+			{
+				SmoothChannels(Control.Rotation, 3, true);
+			}
+			else
+			{
+				for (FMovieSceneFloatChannel* Channel : Control.Rotation)
+				{
+					SmoothChannels(&Channel, 1, false);
+				}
+			}
+		}
+		Take.Changed();
+		OutMessage = FText::Format(LOCTEXT("MsgSmoothedCurvesOverFrames", "Smoothed {0} curves over {1} frames."), FText::AsNumber(NumChanged), FText::AsNumber(Take.NumFrames));
+		return EStep::Done;
+	}
+
+	/** Changes every control when Only is empty. */
+	static EStep ReduceStep(const FTake& Take, double Tolerance, const TSet<FName>& Only, FText& OutMessage)
+	{
+		const double Within = FMath::Max(Tolerance, 0.0);
+		TArray<TPair<FMovieSceneFloatChannel*, double>> Channels;
+		int32 NumBefore = 0;
+		for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Take.Section, Only))
+		{
+			auto Add = [&](FMovieSceneFloatChannel* Channel, double ChannelTolerance)
+			{
+				if (IsAnimated(Channel))
+				{
+					NumBefore += CountKeys(Channel, Take.First, Take.Last);
+					Channels.Emplace(Channel, ChannelTolerance);
+				}
+			};
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				Add(Pair.Value.Location[Axis], Within);
+				Add(Pair.Value.Rotation[Axis], Within);
+			}
+			for (FMovieSceneFloatChannel* Channel : Pair.Value.Other)
+			{
+				Add(Channel, 0.01 * Within); // Scales and sliders run from 0 to 1, where a tenth is a lot.
+			}
+		}
+		if (NumBefore == 0)
+		{
+			OutMessage = LOCTEXT("MsgThereAreNoKeysToReduce", "There are no keys to reduce.");
+			return EStep::Skipped;
+		}
+		Take.Modify();
+		int32 NumRemoved = 0;
+		for (const TPair<FMovieSceneFloatChannel*, double>& Pair : Channels)
+		{
+			NumRemoved += ReduceKeys(Pair.Key, Take.First, Take.Last, Take.Step, Pair.Value);
+		}
+		if (NumRemoved == 0)
+		{
+			OutMessage = LOCTEXT("MsgNoKeysToSpare", "Every key is needed at this tolerance. Raise it to remove more.");
+			return EStep::Skipped;
+		}
+		Take.Changed();
+		OutMessage = FText::Format(LOCTEXT("MsgReducedKeys", "Removed {0} of {1} keys."), FText::AsNumber(NumRemoved), FText::AsNumber(NumBefore));
+		return EStep::Done;
+	}
+}
+
 bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FString& OutMessage)
 {
 	using namespace TatoolsLoop;
 
-	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
-	TatoolsPrivate::FRigInfo Rig;
-	UMovieSceneSection* Section = nullptr;
-	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
-	{
-		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
-		return false;
-	}
-	FFrameNumber First;
-	int32 NumFrames = 0;
-	if (!GetRange(*Sequencer, 4, First, NumFrames))
-	{
-		OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
-		return false;
-	}
-	const FFrameNumber Step = GetStep(*Sequencer);
-	const FFrameNumber Last = First + Frames(Step, NumFrames);
-	const double FramesPerSecond = Sequencer->GetFocusedDisplayRate().AsDecimal();
-	// No names would mean every control on the rig.
-	if (Settings.FootControls.Num() == 0)
-	{
-		OutMessage = LOCTEXT("MsgAddTheNamesOfTheFeet", "Add the names of the feet under Foot Controls.").ToString();
-		return false;
-	}
-
-	ULevelSequence* Sequence = Section->GetTypedOuter<ULevelSequence>();
-	TArray<FFrameNumber> Times;
-	for (int32 Index = 0; Index <= NumFrames; ++Index)
-	{
-		Times.Add(First + Frames(Step, Index));
-	}
-	TArray<FControlChannels> Feet;
-	TArray<TArray<FTransform>> Worlds;
-	std::vector<std::vector<FVec3>> Paths;
-	for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Settings.FootControls)))
-	{
-		const FControlChannels& Foot = Pair.Value;
-		if (!IsAnimated(Foot.Location[0]) || !IsAnimated(Foot.Location[1]) || !IsAnimated(Foot.Location[2]))
-		{
-			continue;
-		}
-		// A foot is planted on the ground, not on the rig. After inserting a clip the root control carries the
-		// travel, so in the control's own space a planted foot slides backwards. Work in world space.
-		TArray<FTransform> World = UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(Sequence, Rig.Rig.Get(), Pair.Key, Times, EMovieSceneTimeUnit::TickResolution);
-		if (World.Num() != Times.Num())
-		{
-			continue;
-		}
-		std::vector<FVec3> Path;
-		for (const FTransform& Transform : World)
-		{
-			Path.push_back({ Transform.GetLocation().X, Transform.GetLocation().Y, Transform.GetLocation().Z });
-		}
-		Feet.Add(Foot);
-		Worlds.Add(MoveTemp(World));
-		Paths.push_back(MoveTemp(Path));
-	}
-
-	FContactFit Fit;
-	if (Settings.bFindLimits)
-	{
-		Fit = FitContacts(Paths, FramesPerSecond, FContactOptions());
-	}
-	else
-	{
-		Fit.Options.MaxSpeed = Settings.MaxSpeed;
-		Fit.Options.MaxHeight = Settings.MaxHeight;
-	}
-	std::vector<std::vector<FContact>> FootContacts;
-	int32 NumContacts = 0;
-	for (const std::vector<FVec3>& Path : Paths)
-	{
-		FootContacts.push_back(FindContacts(Path, FramesPerSecond, Fit.Options, Fit.Drift));
-		NumContacts += int32(FootContacts.back().size());
-	}
-	if (NumContacts == 0)
-	{
-		OutMessage = Feet.Num() == 0 ? LOCTEXT("MsgNoIKFootControlsWithKeys", "No IK foot controls with keys were found. Check the names under Foot Controls, and that the legs use IK.").ToString()
-			: Settings.bFindLimits ? LOCTEXT("MsgNoPlantedFeetFound", "No planted feet found in this range. If this is an in-place loop, lock the feet before taking the travel out. Otherwise turn off Find Limits and raise Max Speed or Max Height.").ToString()
-			: LOCTEXT("MsgNoPlantedFeetFoundInThis", "No planted feet found in this range. Raise Max Speed or Max Height, or keep the travel if this is an in-place loop.").ToString();
-		return false;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("LockFeet", "Lock Feet"));
-	Section->SetFlags(RF_Transactional);
-	Section->Modify();
-	for (int32 FootIndex = 0; FootIndex < Feet.Num(); ++FootIndex)
-	{
-		FControlChannels& Foot = Feet[FootIndex];
-		const TArray<FTransform>& World = Worlds[FootIndex];
-		const std::vector<FVec3>& Path = Paths[size_t(FootIndex)];
-		const std::vector<FContact>& Contacts = FootContacts[size_t(FootIndex)];
-		if (Contacts.empty())
-		{
-			continue;
-		}
-		std::vector<FVec3> Offsets = LockOffsets(Path, Contacts, Settings.BlendSeconds * FramesPerSecond);
-		for (int32 Index = 0; Index <= NumFrames; ++Index)
-		{
-			// The keys are in the space of whatever carries the control at that frame.
-			const FVec3 Location = Sample3(Foot.Location, Times[Index]);
-			const FVec3 Rotation = Sample3(Foot.Rotation, Times[Index]);
-			const FTransform Local(FRotator(Rotation.Y, Rotation.Z, Rotation.X), FVector(Location.X, Location.Y, Location.Z));
-			const FTransform Parent = Local.Inverse() * World[Index];
-			FVec3& Offset = Offsets[size_t(Index)];
-			const FVector InParent = Parent.InverseTransformVector(FVector(Offset.X, Offset.Y, Offset.Z));
-			Offset = { InParent.X, InParent.Y, InParent.Z };
-		}
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			AddOffset(Foot.Location[Axis], First, Last, Step, [&](FFrameNumber Time)
-			{
-				const FVec3& Offset = Offsets[size_t((Time - First).Value / Step.Value)];
-				return Axis == 0 ? Offset.X : Axis == 1 ? Offset.Y : Offset.Z;
-			});
-		}
-	}
-	Section->MarkAsChanged(); // Reading the world positions made Sequencer cache the old keys.
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	OutMessage = FText::Format(LOCTEXT("MsgLockedStepsOnFeet", "Locked {0} steps on {1} feet."), FText::AsNumber(NumContacts), FText::AsNumber(Feet.Num())).ToString();
-	if (!Fit.Drift.empty())
-	{
-		OutMessage += FText::Format(Fit.Slide > 0.0
-			? LOCTEXT("MsgTravelsFurther", " The character travels further than its legs step: the feet slid along with {0} of the travel. Check that the legs do not stretch.")
-			: LOCTEXT("MsgTravelsLess", " The character travels less far than its legs step: the feet slid back by {0} of the travel. Check that the legs do not stretch."),
-			FText::AsPercent(FMath::Abs(Fit.Slide))).ToString();
-	}
-	// The IK controls only move the leg while it is in IK.
-	for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Section, TSet<FName>()))
-	{
-		const FString Name = TatoolsPrivate::WithoutModule(Pair.Key).ToString().ToLower();
-		bool bIK = true;
-		if (Name.StartsWith(TEXT("leg_")) && Name.Contains(TEXT("fk_ik")) && Pair.Value->Evaluate(FFrameTime(First), bIK) && !bIK)
-		{
-			OutMessage += FText::Format(LOCTEXT("MsgLegIsInFK", " {0} is set to FK, so that leg will not follow until you switch it to IK."), FText::FromName(Pair.Key)).ToString();
-		}
-	}
-	return true;
+	FTake Take;
+	return Take.Open(4, OutMessage) && RunAlone(LOCTEXT("LockFeet", "Lock Feet"), OutMessage, [&](FText& Message) { return LockFeetStep(Take, Settings, Message); });
 }
 
 bool UTatoolsLoopLibrary::SmoothSequencerKeys(float CutoffHz, FString& OutMessage)
 {
 	using namespace TatoolsLoop;
 
-	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
-	TatoolsPrivate::FRigInfo Rig;
-	UMovieSceneSection* Section = nullptr;
-	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
-	{
-		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
-		return false;
-	}
-	FFrameNumber First;
-	int32 NumFrames = 0;
-	if (!GetRange(*Sequencer, 6, First, NumFrames))
-	{
-		OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
-		return false;
-	}
-	const FFrameNumber Step = GetStep(*Sequencer);
-	const FFrameNumber Last = First + Frames(Step, NumFrames);
-	const double FramesPerSecond = Sequencer->GetFocusedDisplayRate().AsDecimal();
-
-	const FScopedTransaction Transaction(LOCTEXT("SmoothKeys", "Smooth Keys"));
-	Section->SetFlags(RF_Transactional);
-	Section->Modify();
-
-	int32 NumChanged = 0;
-	auto SmoothChannels = [&](FMovieSceneFloatChannel* const* Channels, int32 Num, bool bAngles)
-	{
-		std::vector<double> Before[3], After[3];
-		for (int32 Index = 0; Index <= NumFrames; ++Index)
-		{
-			FVec3 Value;
-			double* const Values[3] = { &Value.X, &Value.Y, &Value.Z };
-			for (int32 Axis = 0; Axis < Num; ++Axis)
-			{
-				*Values[Axis] = Sample(Channels[Axis], First + Frames(Step, Index));
-				Before[Axis].push_back(*Values[Axis]);
-			}
-			if (bAngles && Index > 0)
-			{
-				// A jump from 180 to -180 is no movement, and must not be smoothed into a spin.
-				Value = NearestEuler(Value, { After[0].back(), After[1].back(), After[2].back() });
-			}
-			for (int32 Axis = 0; Axis < Num; ++Axis)
-			{
-				After[Axis].push_back(*Values[Axis]);
-			}
-		}
-		for (int32 Axis = 0; Axis < Num; ++Axis)
-		{
-			if (!IsAnimated(Channels[Axis]))
-			{
-				continue;
-			}
-			const std::vector<double> Continuous = After[Axis];
-			SmoothSeries(After[Axis], CutoffHz, FramesPerSecond);
-			AddOffset(Channels[Axis], First, Last, Step, [&](FFrameNumber Time)
-			{
-				// Fade in at both ends so the range still meets the keys around it.
-				const int32 Index = (Time - First).Value / Step.Value;
-				const double Fade = FMath::Clamp(FMath::Min(Index, NumFrames - Index) / 3.0, 0.0, 1.0);
-				return FMath::Lerp(Continuous[Index], After[Axis][Index], Fade) - Before[Axis][Index];
-			});
-			++NumChanged;
-		}
-	};
-	for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Rig.Rig->CurrentControlSelection())))
-	{
-		FControlChannels& Control = Pair.Value;
-		for (FMovieSceneFloatChannel* Channel : Control.Location)
-		{
-			SmoothChannels(&Channel, 1, false);
-		}
-		if (IsAnimated(Control.Rotation[0]) && IsAnimated(Control.Rotation[1]) && IsAnimated(Control.Rotation[2]))
-		{
-			SmoothChannels(Control.Rotation, 3, true);
-		}
-		else
-		{
-			for (FMovieSceneFloatChannel* Channel : Control.Rotation)
-			{
-				SmoothChannels(&Channel, 1, false);
-			}
-		}
-	}
-	if (NumChanged == 0)
-	{
-		OutMessage = LOCTEXT("MsgThereAreNoKeysToSmooth", "There are no keys to smooth.").ToString();
-		return false;
-	}
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	OutMessage = FText::Format(LOCTEXT("MsgSmoothedCurvesOverFrames", "Smoothed {0} curves over {1} frames."), FText::AsNumber(NumChanged), FText::AsNumber(NumFrames)).ToString();
-	return true;
+	FTake Take;
+	return Take.Open(6, OutMessage) && RunAlone(LOCTEXT("SmoothKeys", "Smooth Keys"), OutMessage, [&](FText& Message) { return SmoothStep(Take, CutoffHz, TSet<FName>(Take.Rig.Rig->CurrentControlSelection()), Message); });
 }
 
 bool UTatoolsLoopLibrary::ReduceSequencerKeys(float Tolerance, FString& OutMessage)
 {
 	using namespace TatoolsLoop;
 
-	const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
-	TatoolsPrivate::FRigInfo Rig;
-	UMovieSceneSection* Section = nullptr;
-	if (!Sequencer.IsValid() || !FindRig(Rig, Section, OutMessage))
-	{
-		OutMessage = OutMessage.IsEmpty() ? LOCTEXT("MsgOpenALevelSequenceFirst", "Open a Level Sequence first.").ToString() : OutMessage;
-		return false;
-	}
-	FFrameNumber First;
-	int32 NumFrames = 0;
-	if (!GetRange(*Sequencer, 2, First, NumFrames))
-	{
-		OutMessage = LOCTEXT("MsgTheRangeIsTooShortSet", "The range is too short. Set a selection range in Sequencer (I and O keys).").ToString();
-		return false;
-	}
-	const FFrameNumber Step = GetStep(*Sequencer);
-	const FFrameNumber Last = First + Frames(Step, NumFrames);
+	FTake Take;
+	return Take.Open(2, OutMessage) && RunAlone(LOCTEXT("ReduceKeys", "Reduce Keys"), OutMessage, [&](FText& Message) { return ReduceStep(Take, Tolerance, TSet<FName>(Take.Rig.Rig->CurrentControlSelection()), Message); });
+}
 
-	const double Within = FMath::Max(double(Tolerance), 0.0);
-	TArray<TPair<FMovieSceneFloatChannel*, double>> Channels;
-	int32 NumBefore = 0;
-	for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Rig.Rig->CurrentControlSelection())))
+bool UTatoolsLoopLibrary::CleanUpTake(const FTatoolsCleanUpSettings& Settings, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	FTake Take;
+	if (!Take.Open(6, OutMessage))
 	{
-		auto Add = [&](FMovieSceneFloatChannel* Channel, double ChannelTolerance)
-		{
-			if (IsAnimated(Channel))
-			{
-				NumBefore += CountKeys(Channel, First, Last);
-				Channels.Emplace(Channel, ChannelTolerance);
-			}
-		};
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			Add(Pair.Value.Location[Axis], Within);
-			Add(Pair.Value.Rotation[Axis], Within);
-		}
-		for (FMovieSceneFloatChannel* Channel : Pair.Value.Other)
-		{
-			Add(Channel, 0.01 * Within); // Scales and sliders run from 0 to 1, where a tenth is a lot.
-		}
+		return false;
 	}
-	if (NumBefore == 0)
+	TArray<FMovieSceneFloatChannel*> Channels;
+	int32 NumKeys = 0;
+	for (FMovieSceneFloatChannel* Channel : Take.Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
 	{
-		OutMessage = LOCTEXT("MsgThereAreNoKeysToReduce", "There are no keys to reduce.").ToString();
+		Channels.Add(Channel);
+		NumKeys += CountKeys(Channel, Take.First, Take.Last);
+	}
+	if (NumKeys == 0)
+	{
+		OutMessage = LOCTEXT("MsgNoKeysInRange", "The rig has no keys in this range.").ToString();
 		return false;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("ReduceKeys", "Reduce Keys"));
-	Section->SetFlags(RF_Transactional);
-	Section->Modify();
-	int32 NumRemoved = 0;
-	for (const TPair<FMovieSceneFloatChannel*, double>& Pair : Channels)
+	FScopedTransaction Transaction(LOCTEXT("CleanUpTake", "Clean Up Take"));
+	const FSavedCurves Saved(Channels);
+	Take.Modify();
+
+	TArray<FText> Lines;
+	bool bChanged = false;
+	// Returns false when the step went wrong, after putting every key back.
+	auto Run = [&](const FText& Name, TFunctionRef<EStep(FText&)> Step)
 	{
-		NumRemoved += ReduceKeys(Pair.Key, First, Last, Step, Pair.Value);
+		FText Message;
+		const EStep Result = Step(Message);
+		if (Result == EStep::Failed)
+		{
+			Saved.Restore();
+			Take.Changed();
+			Transaction.Cancel();
+			OutMessage = FText::Format(LOCTEXT("MsgCleanUpFailed", "Nothing was changed. {0} went wrong: {1}"), Name, Message).ToString();
+			return false;
+		}
+		bChanged |= Result == EStep::Done;
+		Lines.Add(FText::Format(Result == EStep::Done ? LOCTEXT("StepDone", "{0}: {1}") : LOCTEXT("StepSkipped", "{0}, skipped: {1}"), Name, Message));
+		return true;
+	};
+
+	const TSet<FName> Everything;
+	if (Settings.bSmooth && !Run(LOCTEXT("StepSmooth", "Smoothing"), [&](FText& Message) { return SmoothStep(Take, Settings.SmoothCutoffHz, Everything, Message); }))
+	{
+		return false;
 	}
-	if (NumRemoved == 0)
+	if (Settings.bLockFeet && !Run(LOCTEXT("StepFeet", "Feet"), [&](FText& Message)
 	{
+		const TArray<FText> LegsInFK = GetLegsInFK(Take);
+		if (LegsInFK.Num() > 0)
+		{
+			Message = FText::Format(LOCTEXT("MsgLegsInFK", "The legs use FK ({0}). Switch them to IK to hold the feet."), FText::Join(FText::AsCultureInvariant(TEXT(", ")), LegsInFK));
+			return EStep::Skipped;
+		}
+		return LockFeetStep(Take, Settings.Feet, Message);
+	}))
+	{
+		return false;
+	}
+	if (Settings.bReduceKeys && !Run(LOCTEXT("StepKeys", "Keys"), [&](FText& Message) { return ReduceStep(Take, Settings.KeyTolerance, Everything, Message); }))
+	{
+		return false;
+	}
+
+	if (!bChanged)
+	{
+		Saved.Restore();
+		Take.Changed();
 		Transaction.Cancel();
-		OutMessage = LOCTEXT("MsgNoKeysToSpare", "Every key is needed at this tolerance. Raise it to remove more.").ToString();
-		return false;
 	}
-	Section->MarkAsChanged();
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	OutMessage = FText::Format(LOCTEXT("MsgReducedKeys", "Removed {0} of {1} keys."), FText::AsNumber(NumRemoved), FText::AsNumber(NumBefore)).ToString();
-	return true;
+	OutMessage = Lines.Num() > 0 ? FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines).ToString() : LOCTEXT("MsgEveryStepIsOff", "Every step is turned off.").ToString();
+	return bChanged;
 }
 
 TArray<UAnimSequence*> UTatoolsLoopLibrary::ProcessClips(const TArray<UAnimSequence*>& Clips, USkeletalMesh* TargetMesh, const FTatoolsBatchSettings& Settings, FString& OutMessage)

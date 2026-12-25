@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "TatoolsSequencerUtils.h"
+#include "Core/TatoolsLayout.h"
 #include "TatoolsCompat.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -216,9 +217,15 @@ namespace TatoolsPrivate
 		auto Exists = [&Hierarchy](const FName& Control) { return Hierarchy.Contains(FRigElementKey(Control, ERigElementType::Control)); };
 		const FName Direct = MirrorName(Name);
 		FString Module, Short;
-		if ((Direct != Name && Exists(Direct)) || !SplitModule(Name, Module, Short))
+		if (Direct != Name && Exists(Direct))
 		{
 			return Direct;
+		}
+		if (!SplitModule(Name, Module, Short))
+		{
+			bool bGuess = false;
+			TatoolsCore::FindSideMarks(TCHAR_TO_UTF8(*Name.ToString()), &bGuess);
+			return bGuess ? Name : Direct;
 		}
 		const TArray<FRigElementKey> Controls = Hierarchy.GetAllKeys(false, ERigElementType::Control);
 		auto FindByShortName = [&Controls](const FName& Wanted)
@@ -252,24 +259,6 @@ namespace TatoolsPrivate
 
 	FName MirrorName(const FName& Name)
 	{
-		static const TCHAR* const Pairs[][2] = { { TEXT("_l_"), TEXT("_r_") }, { TEXT("Left"), TEXT("Right") }, { TEXT("left"), TEXT("right") } };
-		const FString Text = Name.ToString();
-		for (const TCHAR* const (&Pair)[2] : Pairs)
-		{
-			if (Text.Contains(Pair[0], ESearchCase::CaseSensitive))
-			{
-				return FName(*Text.Replace(Pair[0], Pair[1], ESearchCase::CaseSensitive));
-			}
-			if (Text.Contains(Pair[1], ESearchCase::CaseSensitive))
-			{
-				return FName(*Text.Replace(Pair[1], Pair[0], ESearchCase::CaseSensitive));
-			}
-		}
-		if (Text.EndsWith(TEXT("_l")) || Text.EndsWith(TEXT("_r")))
-		{
-			const TCHAR Side = Text[Text.Len() - 1];
-			return FName(*(Text.LeftChop(1) + (Side == TEXT('l') ? TEXT("r") : Side == TEXT('L') ? TEXT("R") : Side == TEXT('r') ? TEXT("l") : TEXT("L"))));
-		}
-		return Name;
+		return FName(UTF8_TO_TCHAR(TatoolsCore::MirrorSide(TCHAR_TO_UTF8(*Name.ToString())).c_str()));
 	}
 }

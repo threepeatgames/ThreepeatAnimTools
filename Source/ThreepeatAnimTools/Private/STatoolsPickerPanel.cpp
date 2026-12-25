@@ -354,8 +354,8 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeBackgroundMenu()
 			FIsActionChecked::CreateSPLambda(this, [this]() { return SnapshotOptions.bDrawSkeleton; })),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
 	const TPair<FText, ESnapshotView> Views[] = {
-		{ LOCTEXT("Front", "Front"), ESnapshotView::Front }, { LOCTEXT("Back", "Back"), ESnapshotView::Back },
-		{ LOCTEXT("Left", "Left side"), ESnapshotView::Left }, { LOCTEXT("Right", "Right side"), ESnapshotView::Right } };
+		{ LOCTEXT("Automatic", "Best view"), ESnapshotView::Automatic }, { LOCTEXT("Front", "Front"), ESnapshotView::Front }, { LOCTEXT("Back", "Back"), ESnapshotView::Back },
+		{ LOCTEXT("Left", "Left side"), ESnapshotView::Left }, { LOCTEXT("Right", "Right side"), ESnapshotView::Right }, { LOCTEXT("Corner", "From a corner"), ESnapshotView::Corner } };
 	for (const TPair<FText, ESnapshotView>& View : Views)
 	{
 		const ESnapshotView Value = View.Value;
@@ -661,6 +661,20 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeCleanUpPanel()
 		.BodyContent()
 		[
 			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f).HAlign(HAlign_Left)
+			[
+				MakeButton(LOCTEXT("CleanUpTake", "Clean up take"),
+					LOCTEXT("CleanUpTakeTip", "All of the tools below in one go, with their settings: smooth the keys, match the travel to the steps, lock planted feet, and reduce keys. Works on the whole rig, over the selection range (I and O in Sequencer) or the playback range. One undo takes it all back."), [this]()
+				{
+					FTatoolsCleanUpSettings Settings;
+					Settings.SmoothCutoffHz = SmoothCutoffHz;
+					Settings.Feet = *reinterpret_cast<const FTatoolsFootLockSettings*>(FootData->GetStructMemory());
+					Settings.KeyTolerance = ReduceTolerance;
+					FString Message;
+					const bool bOk = UTatoolsLoopLibrary::CleanUpTake(Settings, Message);
+					Notify(Message, bOk);
+				})
+			]
 			+ SVerticalBox::Slot().AutoHeight()[ MakeDetails(FootData.ToSharedRef())->GetWidget().ToSharedRef() ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(6.f).HAlign(HAlign_Left)
 			[

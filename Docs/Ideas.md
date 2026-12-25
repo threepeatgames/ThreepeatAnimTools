@@ -4,10 +4,10 @@ Improvements that are not built yet, with the largest time savers for animators 
 
 ## Mocap cleaning
 
-- **Clean up a take in one press.** Insert, smooth, lock planted feet and reduce keys all exist as separate buttons. One button could run them in that order with one undo step, and also as an option of *Process many clips*.
-- **Match travel to steps.** On retargeted clips where every planted foot slides, *Lock planted feet* holds the feet but the hips still travel too far, so the legs stretch. In our test, steps slid at about 150 cm/s in a walk and 290 cm/s in a jog, and holding them moved a foot up to 29 cm. *Find Limits* already measures how much of the travel is slide. Scaling the root's travel by that amount first would let the legs keep their length.
 - **Lock feet on stairs and slopes.** Foot height is measured from the lowest point of the whole range, so steps on higher ground are missed. It could be measured per step instead.
 - **Lock hands.** The same method could hold hands that rest on a table, a wall or a weapon.
+- **Clean up feet in *Process many clips*.** The batch can retarget, smooth and loop, but not match the travel or lock feet, because those work on Control Rig keys and clips have none. The travel could be matched on the root bone of a clip. Locking feet would also need an IK solve for the legs.
+- **Match travel per part.** One share is used for the whole range. A take that walks, stops and then runs may need a different share for each part. For now, set a range around each part.
 
 ## Animating and acting
 
