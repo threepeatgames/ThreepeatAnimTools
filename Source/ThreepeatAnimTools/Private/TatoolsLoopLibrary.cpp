@@ -1465,14 +1465,6 @@ namespace TatoolsLoop
 		if (!Sole.bFound)
 		{
 			Motion.Ball = Motion.Heel = Motion.Control;
-			for (const FTransform& Transform : Foot.World)
-			{
-				// Only its changes count, so any direction that starts out level will do.
-				const FVector Level = Foot.World[0].InverseTransformVectorNoScale(FVector::ForwardVector);
-				const FVector Now = Transform.TransformVectorNoScale(Level);
-				Motion.Heading.push_back(FMath::Atan2(Now.Y, Now.X));
-			}
-			UnwindHeadings(Motion.Heading);
 			return Motion;
 		}
 		for (const FTransform& Transform : Foot.World)
@@ -1481,7 +1473,6 @@ namespace TatoolsLoop
 			Motion.Ball.push_back({ Ball.X, Ball.Y, Ball.Z });
 			Motion.Heel.push_back({ Heel.X, Heel.Y, Heel.Z });
 		}
-		Motion.Heading = HeadingsOf(Motion.Heel, Motion.Ball);
 		return Motion;
 	}
 

@@ -254,6 +254,23 @@ static void TestSmooth()
 	for (int I = 10; I < 80; ++I) NEAR(ToRotationVector(Mul(Q[size_t(I)], Inverse(Q[size_t(I - 1)]))).Z, 0.05, 0.005);
 }
 
+/** Holds a foot without a known ball. */
+static std::vector<FVec3> LockOffsets(const std::vector<FVec3>& P, const std::vector<FContact>& Contacts, double BlendFrames)
+{
+	const FFootMotion Foot = { P, P, P };
+	std::vector<FFootStep> Steps;
+	for (const FContact& Contact : Contacts)
+	{
+		FFootStep Step;
+		Step.Frames = Contact;
+		Step.OnBall.assign(size_t(Contact.Last - Contact.First + 1), true);
+		Step.OnHeel = Step.OnBall;
+		Step.Turn.assign(Step.OnBall.size(), 0.0);
+		Steps.push_back(Step);
+	}
+	return HoldSteps(Foot, Steps, BlendFrames, true).Location;
+}
+
 static void TestFootLock()
 {
 	// Two steps: planted with a slow slide, then a swing.
@@ -508,7 +525,6 @@ static std::vector<FFootMotion> TurnWalk(double DegreesPerSecond, std::vector<FV
 			Foot.Ball.push_back(Place(14.0));
 			Foot.Heel.push_back(Place(-5.0));
 		}
-		Foot.Heading = HeadingsOf(Foot.Heel, Foot.Ball);
 		Feet.push_back(Foot);
 	}
 	const double PerFrame = DegreesPerSecond * Pi / 180.0 / 30.0;
@@ -548,17 +564,31 @@ static void TestTurningSteps()
 					};
 					NEAR(Ball(Now).X, Ball(First).X, 1e-9);
 					NEAR(Ball(Now).Y, Ball(First).Y, 1e-9);
-					NEAR(Foot.Heading[Now] + Offsets.Heading[Now], Foot.Heading[First] + Offsets.Heading[First], 1e-9);
+					auto Heading = [&](size_t At) { return std::atan2(Foot.Ball[At].Y - Foot.Heel[At].Y, Foot.Ball[At].X - Foot.Heel[At].X) + Offsets.Heading[At]; };
+					NEAR(std::remainder(Heading(Now) - Heading(First), 2.0 * Pi), 0.0, 1e-9);
 					const int Phase = (I + int(F) * 15) % 30;
 					CHECK(Phase <= 17 || Phase >= 28); // never in the middle of the swing
 					++NumHeld;
 				}
 			}
 			CHECK(NumHeld >= 40);
-			// With keys outside these frames, a step that is cut off stays where it is there.
-			const FFootOffsets Cut = HoldSteps(Foot, Steps[F], 4.5, true, true, true);
-			NEAR(Length(Cut.Location.front()) + std::fabs(Cut.Heading.front()), 0.0, Steps[F].front().Frames.First == 0 ? 1e-9 : 3.0);
-			NEAR(Length(Cut.Location.back()) + std::fabs(Cut.Heading.back()), 0.0, Steps[F].back().Frames.Last == 89 ? 1e-9 : 3.0);
+			// With keys outside, the foot stays as it is at the edges, wherever they cut through the steps.
+			for (int From = 0; From < 40; ++From)
+			{
+				for (int To = From + 6; To < 90; To += 5)
+				{
+					std::vector<FFootMotion> Cut(2);
+					for (size_t Other = 0; Other < 2; ++Other)
+					{
+						auto Part = [&](const std::vector<FVec3>& P) { return std::vector<FVec3>(P.begin() + From, P.begin() + To + 1); };
+						Cut[Other] = { Part(Feet[Other].Control), Part(Feet[Other].Ball), Part(Feet[Other].Heel) };
+					}
+					const std::vector<FVec3> CutBody(Body.begin() + From, Body.begin() + To + 1);
+					const FFootOffsets Kept = HoldSteps(Cut[F], FindSteps(Cut, CutBody, 30.0, FContactOptions())[F], 4.5, true, true, true);
+					NEAR(Length(Kept.Location.front()) + std::fabs(Kept.Heading.front()), 0.0, 1e-9);
+					NEAR(Length(Kept.Location.back()) + std::fabs(Kept.Heading.back()), 0.0, 1e-9);
+				}
+			}
 		}
 	}
 
@@ -574,10 +604,6 @@ static void TestTurningSteps()
 		Feet[1].Control.push_back(Place(-14.0, 40.0));
 		Feet[1].Ball.push_back(Place(0.0, 40.0));
 		Feet[1].Heel.push_back(Place(-19.0, 40.0));
-	}
-	for (FFootMotion& Foot : Feet)
-	{
-		Foot.Heading = HeadingsOf(Foot.Heel, Foot.Ball);
 	}
 	const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, MiddleOf(Feet), 30.0, FContactOptions());
 	CHECK(Steps[1].empty());

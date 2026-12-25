@@ -17,8 +17,6 @@ namespace TatoolsCore
 		std::vector<FVec3> Control;
 		std::vector<FVec3> Ball;
 		std::vector<FVec3> Heel;
-		/** Which way the foot points over the ground. Radians, without jumps. */
-		std::vector<double> Heading;
 	};
 
 	struct FFootStep
@@ -38,27 +36,6 @@ namespace TatoolsCore
 		std::vector<FVec3> Location;
 		std::vector<double> Heading;
 	};
-
-	/** Adds or takes off full turns so that a heading never jumps. */
-	inline void UnwindHeadings(std::vector<double>& Headings)
-	{
-		const double Turn = 2.0 * 3.14159265358979323846;
-		for (size_t I = 1; I < Headings.size(); ++I)
-		{
-			Headings[I] -= Turn * std::round((Headings[I] - Headings[I - 1]) / Turn);
-		}
-	}
-
-	inline std::vector<double> HeadingsOf(const std::vector<FVec3>& Heel, const std::vector<FVec3>& Ball)
-	{
-		std::vector<double> Result;
-		for (size_t I = 0; I < Heel.size(); ++I)
-		{
-			Result.push_back(std::atan2(Ball[I].Y - Heel[I].Y, Ball[I].X - Heel[I].X));
-		}
-		UnwindHeadings(Result);
-		return Result;
-	}
 
 	/** The point in the middle of all feet at each frame, for a character whose hips are not known. */
 	inline std::vector<FVec3> MiddleOf(const std::vector<FFootMotion>& Feet)
@@ -243,8 +220,8 @@ namespace TatoolsCore
 	 * Holds the sole still during each step, near its average place, and eases in and out of the hold. The heel holds
 	 * the foot while it lands, then the ball does until the toe leaves, so the foot can still roll. With bHoldTurn, a foot
 	 * that turns with the body is turned back to the heading it has in the middle of the step.
-	 * Set bKeepFirst or bKeepLast when there are keys before or after these frames. A step that is cut off there is held
-	 * where it is at that frame, so that it does not jump.
+	 * Set bKeepFirst or bKeepLast when there are keys before or after these frames. The foot then stays as it is at that
+	 * frame, so that it does not jump: a step without room to ease in or out there is held where it is on that side.
 	 */
 	inline FFootOffsets HoldSteps(const FFootMotion& Foot, const std::vector<FFootStep>& Steps, double BlendFrames, bool bHoldTurn, bool bKeepFirst = false, bool bKeepLast = false)
 	{
@@ -255,11 +232,13 @@ namespace TatoolsCore
 		{
 			Series.assign(size_t(Count), 0.0);
 		}
+		auto FromFirst = [&](size_t S) { return bKeepFirst && S == 0 && Steps[S].Frames.First < BlendFrames; };
+		auto FromLast = [&](size_t S) { return bKeepLast && S + 1 == Steps.size() && Count - 1 - Steps[S].Frames.Last < BlendFrames; };
 		for (size_t S = 0; S < Steps.size(); ++S)
 		{
 			const FFootStep& Step = Steps[S];
 			const int First = Step.Frames.First, Last = Step.Frames.Last;
-			const bool bFromFirst = bKeepFirst && First == 0, bFromLast = bKeepLast && Last == Count - 1;
+			const bool bFromFirst = FromFirst(S), bFromLast = FromLast(S);
 			if (bHoldTurn && Step.bTurnsWithBody)
 			{
 				// Take out only the shared turn, so that the foot can still turn a little of its own while it rolls.
@@ -284,16 +263,23 @@ namespace TatoolsCore
 				const double Cos = std::cos(Offsets[3][size_t(I)]), Sin = std::sin(Offsets[3][size_t(I)]);
 				return FVec3{ C.X + X * Cos - Y * Sin, C.Y + X * Sin + Y * Cos, P[size_t(I)].Z };
 			};
+			// What brings a point back to where it was one frame earlier.
+			auto Between = [&](const std::vector<FVec3>& P, int I)
+			{
+				const FVec3 A = Turned(P, I - 1), B = Turned(P, I);
+				return FVec3{ A.X - B.X, A.Y - B.Y, A.Z - B.Z };
+			};
 			FVec3 Sum, Mean;
 			std::vector<FVec3> Held(1);
 			for (int I = First + 1; I <= Last; ++I)
 			{
 				const size_t Now = size_t(I - First);
-				// The point that stays put from the last frame to this one. In a gap, what held the foot before.
-				const bool bBall = (Step.OnBall[Now] && Step.OnBall[Now - 1]) || !(Step.OnHeel[Now] && Step.OnHeel[Now - 1]);
-				const std::vector<FVec3>& P = bBall ? Foot.Ball : Foot.Heel;
-				const FVec3 A = Turned(P, I - 1), B = Turned(P, I);
-				Sum = { Sum.X + A.X - B.X, Sum.Y + A.Y - B.Y, Sum.Z + A.Z - B.Z };
+				const FVec3 BallMove = Between(Foot.Ball, I), HeelMove = Between(Foot.Heel, I);
+				const bool bBallStays = Step.OnBall[Now] && Step.OnBall[Now - 1], bHeelStays = Step.OnHeel[Now] && Step.OnHeel[Now - 1];
+				// The point that stays put from the last frame to this one. In a gap, the one that moves less.
+				const bool bBall = bBallStays || (!bHeelStays && Length(BallMove) <= Length(HeelMove));
+				const FVec3 Move = bBall ? BallMove : HeelMove;
+				Sum = { Sum.X + Move.X, Sum.Y + Move.Y, Sum.Z + Move.Z };
 				Held.push_back(Sum);
 			}
 			for (const FVec3& Offset : Held)
@@ -311,15 +297,29 @@ namespace TatoolsCore
 				Offsets[1][size_t(I)] = Offset.Y - Mean.Y;
 				Offsets[2][size_t(I)] = Offset.Z - Mean.Z;
 			}
+			if (bFromFirst && bFromLast)
+			{
+				// One hold cannot meet both sides, so let go of it towards the end.
+				const double Release = std::max(1.0, std::min(2.0 * BlendFrames, double(Last - First)));
+				for (int I = First; I <= Last; ++I)
+				{
+					const double T = std::min(1.0, double(Last - I) / Release);
+					for (std::vector<double>& Series : Offsets)
+					{
+						Series[size_t(I)] *= T * T * (3.0 - 2.0 * T);
+					}
+				}
+			}
 		}
 		for (size_t S = 0; S < Steps.size(); ++S)
 		{
 			const int First = Steps[S].Frames.First, Last = Steps[S].Frames.Last;
-			// Each blend ends before the next step begins, so holds never disturb one another.
-			const int Before = S > 0 ? Steps[S - 1].Frames.Last : -1;
-			const int After = S + 1 < Steps.size() ? Steps[S + 1].Frames.First : Count;
-			const double BlendIn = std::min(BlendFrames, double(First - Before));
-			const double BlendOut = std::min(BlendFrames, double(After - Last));
+			// Each blend ends before the next step begins, so holds never disturb one another, and before a frame to keep.
+			const int Before = S > 0 ? Steps[S - 1].Frames.Last : bKeepFirst ? 0 : -1;
+			const int After = S + 1 < Steps.size() ? Steps[S + 1].Frames.First : bKeepLast ? Count - 1 : Count;
+			// Held from one side, the foot is further off on the other, so it gets twice the time in the air there.
+			const double BlendIn = std::min(FromLast(S) ? 2.0 * BlendFrames : BlendFrames, double(First - Before));
+			const double BlendOut = std::min(FromFirst(S) ? 2.0 * BlendFrames : BlendFrames, double(After - Last));
 			for (std::vector<double>& Series : Offsets)
 			{
 				const double AtFirst = Series[size_t(First)], AtLast = Series[size_t(Last)];
