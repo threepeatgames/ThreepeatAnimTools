@@ -12,7 +12,7 @@ Improvements that are not built yet, with the largest time savers for animators 
 ## Animating and acting
 
 - **Blend towards a saved pose.** A slider that keys part of a pose, for example 30% of a smile or a lean.
-- **Tween slider.** Key a breakdown between the previous and next key, favoring either.
+- **Arcs and overlap after *Blocking to spline*.** Hands move in a straight line between two poses, and every part starts and stops together. Both could be added between the poses without changing them.
 - **Switch IK/FK over a range**, not only at the playhead.
 - **Offset layers of a performance.** Delay the head, spine and arms by a few frames for overlap, with one slider.
 

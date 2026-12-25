@@ -97,6 +97,7 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 	LoopData = MakeShared<FStructOnScope>(FTatoolsLoopSettings::StaticStruct());
 	InsertData = MakeShared<FStructOnScope>(FTatoolsInsertSettings::StaticStruct());
 	FootData = MakeShared<FStructOnScope>(FTatoolsFootLockSettings::StaticStruct());
+	BlockingData = MakeShared<FStructOnScope>(FTatoolsBlockingSettings::StaticStruct());
 	BatchData = MakeShared<FStructOnScope>(FTatoolsBatchSettings::StaticStruct());
 
 	ChildSlot
@@ -141,6 +142,10 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 				+ SScrollBox::Slot()
 				[
 					MakePosePanel()
+				]
+				+ SScrollBox::Slot()
+				[
+					MakeBlockingPanel()
 				]
 				+ SScrollBox::Slot()
 				[
@@ -652,6 +657,27 @@ void STatoolsPickerPanel::RebuildPoses()
 			]
 		];
 	}
+}
+
+TSharedRef<SWidget> STatoolsPickerPanel::MakeBlockingPanel()
+{
+	return SNew(SExpandableArea).InitiallyCollapsed(true)
+		.HeaderContent()[ SNew(STextBlock).Text(LOCTEXT("Blocking", "Blocking")) ]
+		.BodyContent()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ MakeDetails(BlockingData.ToSharedRef())->GetWidget().ToSharedRef() ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f).HAlign(HAlign_Left)
+			[
+				MakeButton(LOCTEXT("BlockingToSpline", "Blocking to spline"),
+					LOCTEXT("BlockingToSplineTip", "Turns stepped poses into smooth motion over the selection range (I and O in Sequencer) or the playback range. Poses stay on their frames, holds stay holds, and planted feet stay put. With controls selected, only those change."), [this]()
+				{
+					FString Message;
+					const bool bOk = UTatoolsLoopLibrary::BlockingToSpline(*reinterpret_cast<const FTatoolsBlockingSettings*>(BlockingData->GetStructMemory()), Message);
+					Notify(Message, bOk);
+				})
+			]
+		];
 }
 
 TSharedRef<SWidget> STatoolsPickerPanel::MakeCleanUpPanel()
