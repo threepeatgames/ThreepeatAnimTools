@@ -15,7 +15,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
   - Drag to select several buttons. Shift adds and Ctrl removes.
 - **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
-- **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
+- **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. With *Start At Character* off, a clip that knows where in the level it was recorded goes back there. Clips for another skeleton go through an IK Retargeter.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
 - **Switch IK/FK** without changing the pose (#11).
 - **Clean up**: hold planted feet still, also on retargeted clips where every step slides, remove shaking from keys or clips, and take out keys that are not needed.
