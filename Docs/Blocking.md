@@ -17,7 +17,7 @@ A plain switch to cubic keys starts every move right after the last pose, so hol
 
 What it does:
 
-- **Poses stay as they are.** Each pose is the same on its frame as before. Curves never swing past a pose.
+- **Poses stay as they are.** Each pose is the same on its frame as before. Curves do not swing past a pose, also after you move keys.
 - **Controls without a key on a pose get one**, at the value they were holding. That keeps the keys in columns.
 - **Keys one frame apart count as one pose** and are lined up on the frame with the most keys. Controls that are keyed on every frame are not lined up.
 - **Moves get a length from how far the character goes**, about 0.4 seconds for 30 cm. Where there is no time to hold, the pose is passed through without stopping.
@@ -25,6 +25,8 @@ What it does:
 
 Known limits:
 
+- A foot can still move a few centimeters where the blocked pose is further than the leg can reach.
+- If the last key in your range is already smooth, the motion from there to the next key changes slightly.
 - Legs in FK can slide between poses. Block them in IK.
 - A full spin needs a pose halfway, because the tool always turns the short way.
 - Controls that change space in the range stay stepped, and so do on/off switches.

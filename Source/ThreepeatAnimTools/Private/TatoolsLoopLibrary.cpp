@@ -1720,6 +1720,8 @@ namespace TatoolsLoop
 		ERichCurveInterpMode LastMode = RCIM_Cubic;
 		bool bStepped = false;
 		std::vector<double> AtPoses;
+		/** The keys before and after the range, as they were. */
+		TArray<FMovieSceneFloatValue> Outside;
 
 		void Read(const FTake& Take, FMovieSceneFloatChannel* InChannel)
 		{
@@ -1729,6 +1731,10 @@ namespace TatoolsLoop
 			Before = Times.Num() > 0 ? Values[0].Value : 0.0;
 			for (int32 Index = 0; Index < Times.Num(); ++Index)
 			{
+				if (Times[Index] < Take.First || Times[Index] > Take.Last)
+				{
+					Outside.Add(Values[Index]);
+				}
 				if (Times[Index] < Take.First)
 				{
 					Before = Values[Index].Value;
@@ -1763,6 +1769,20 @@ namespace TatoolsLoop
 				Channel->GetData().UpdateOrAddKey(Take.First + FFrameNumber(FMath::RoundToInt32(Frames[Index] * Take.Step.Value)), Key);
 			}
 			Channel->AutoSetTangents();
+		}
+
+		/** Each automatic tangent depends on the ones next to it, so new keys in the range also bend the curve far outside it. */
+		void RestoreOutside(const FTake& Take) const
+		{
+			const TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
+			const TArrayView<FMovieSceneFloatValue> Values = Channel->GetData().GetValues();
+			for (int32 Index = 0, Next = 0; Index < Times.Num() && Next < Outside.Num(); ++Index)
+			{
+				if (Times[Index] < Take.First || Times[Index] > Take.Last)
+				{
+					Values[Index] = Outside[Next++];
+				}
+			}
 		}
 	};
 
@@ -2124,10 +2144,17 @@ namespace TatoolsLoop
 				NumFeetHeld += HoldFootBetweenPoses(Take, Control, Poses, *World);
 			}
 		}
-		if (NumFeetHeld > 0)
+		for (FBlockControl& Control : Controls)
 		{
-			Take.Changed();
+			Control.ForEach([&Take](FBlockCurve& Curve)
+			{
+				if (!Curve.AtPoses.empty())
+				{
+					Curve.RestoreOutside(Take);
+				}
+			});
 		}
+		Take.Changed();
 
 		TArray<FText> Lines;
 		Lines.Add(FText::Format(LOCTEXT("MsgSplined", "Smoothed {0} poses on {1} {1}|plural(one=control,other=controls) and kept {2} {2}|plural(one=hold,other=holds)."), FText::AsNumber(int32(Poses.size())), FText::AsNumber(NumControls), FText::AsNumber(NumHolds)));
