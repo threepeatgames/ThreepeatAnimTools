@@ -12,6 +12,7 @@
 #include "CurveEditorSnapMetrics.h"
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
+#include "ITimeSlider.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/RealCurve.h"
 #include "HAL/PlatformCrt.h"

@@ -64,6 +64,7 @@ public class ThreepeatAnimTools : ModuleRules
 				"Sequencer",
 				"SequencerCore",
 				"SequencerScripting",
+				"SequencerWidgets",
 				"TimeManagement",
 			}
 		);

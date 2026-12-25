@@ -55,7 +55,7 @@ namespace TatoolsPanel
 	static constexpr int32 MaxUndo = 30;
 	static const TCHAR* FileTypes = TEXT("Tatools preset (*.tatools.json)|*.tatools.json|JSON (*.json)|*.json");
 
-	static const void* GetParentWindow(const TSharedRef<const SWidget>& Widget)
+	static const void* GetParentWindow(const TSharedRef<SWidget>& Widget)
 	{
 		return FSlateApplication::Get().FindBestParentWindowHandleForDialogs(Widget);
 	}

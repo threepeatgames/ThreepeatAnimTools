@@ -7,6 +7,7 @@
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "CurveModel.h"
+#include "ITimeSlider.h"
 #include "Math/UnrealMathUtility.h"
 
 namespace TatoolsMakeHold
@@ -36,6 +37,13 @@ void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCur
 
 	const double frameInterval = InCurveEditor->InputSnapRateAttribute.Get().AsInterval();
 	const FKeyAttributes DefaultKeyAttributes = InCurveEditor->GetDefaultKeyAttribute().Get();
+
+	// Playhead time, passed to RemoveKeys the same way FCurveEditor::DeleteSelection does.
+	double CurrentTime = 0.0;
+	if (TSharedPtr<ITimeSliderController> TimeSliderController = InCurveEditor->GetTimeSliderController())
+	{
+		CurrentTime = TimeSliderController->GetTickResolution().AsSeconds(TimeSliderController->GetScrubPosition());
+	}
 
 	UE_LOG(LogTatools, Verbose, TEXT("MakeHold: num curves: %d"), InKeysToOperateOn.Num());
 
@@ -110,7 +118,7 @@ void UCurveEditorMakeHoldFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCur
 
 		Curve->Modify();
 		Curve->SetKeyPositions(KeyHandlesToModify, NewKeyPositions);
-		Curve->RemoveKeys(KeyHandlesToDelete);
+		Curve->RemoveKeys(KeyHandlesToDelete, CurrentTime);
 
 		if (frameInterval <= 0.0)
 		{
