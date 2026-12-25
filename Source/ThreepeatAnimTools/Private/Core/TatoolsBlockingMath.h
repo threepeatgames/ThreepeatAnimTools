@@ -114,24 +114,4 @@ namespace TatoolsCore
 		const double Leave = std::floor(To - std::max(Move, 1.0) + 1e-6);
 		return Leave - From >= std::max(MinHold, 1.0) ? Leave : -1.0;
 	}
-
-	/**
-	 * Slopes (per frame) for a smooth curve through the keys that never goes past them. Flat where the direction turns,
-	 * next to a hold, and at both ends. Same method as PCHIP (Fritsch and Butland, 1984).
-	 */
-	inline std::vector<double> SettledSlopes(const std::vector<double>& Frames, const std::vector<double>& Values)
-	{
-		std::vector<double> Slopes(Frames.size(), 0.0);
-		for (size_t I = 1; I + 1 < Frames.size(); ++I)
-		{
-			const double H0 = Frames[I] - Frames[I - 1], H1 = Frames[I + 1] - Frames[I];
-			const double D0 = (Values[I] - Values[I - 1]) / H0, D1 = (Values[I + 1] - Values[I]) / H1;
-			if (D0 * D1 > 0.0)
-			{
-				const double W0 = 2.0 * H1 + H0, W1 = H1 + 2.0 * H0;
-				Slopes[I] = (W0 + W1) / (W0 / D0 + W1 / D1);
-			}
-		}
-		return Slopes;
-	}
 }

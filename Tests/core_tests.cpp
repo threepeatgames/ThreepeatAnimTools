@@ -488,15 +488,6 @@ static void TestMirror()
 	}
 }
 
-// The curve Unreal draws through keys with these slopes.
-static double EvalCurve(const std::vector<double>& T, const std::vector<double>& V, const std::vector<double>& M, double X)
-{
-	size_t I = 0;
-	while (I + 2 < T.size() && X >= T[I + 1]) ++I;
-	const double H = T[I + 1] - T[I], S = (X - T[I]) / H, S2 = S * S, S3 = S2 * S;
-	return V[I] * (2 * S3 - 3 * S2 + 1) + M[I] * H * (S3 - 2 * S2 + S) + V[I + 1] * (3 * S2 - 2 * S3) + M[I + 1] * H * (S3 - S2);
-}
-
 static void TestBlocking()
 {
 	// The hand was keyed a frame late on the second pose, and not at all on the third.
@@ -518,25 +509,6 @@ static void TestBlocking()
 	NEAR(LeaveFrame(0, 24, 9.5, 3), 14.0, 1e-9);
 	CHECK(LeaveFrame(0, 10, 9.5, 3) < 0.0);
 	CHECK(LeaveFrame(0, 8, 20, 3) < 0.0);
-
-	// A pose, a hold with a little drift, a move, a passing pose, and back.
-	const std::vector<double> T = { 0, 14, 24, 30, 40 }, V = { 0, 3, 100, 130, 20 };
-	const std::vector<double> M = SettledSlopes(T, V);
-	NEAR(M[0], 0.0, 0.0);
-	CHECK(M[2] > 1.0); // carries on through the passing pose
-	NEAR(M[3], 0.0, 0.0); // turns here
-	for (size_t I = 0; I < T.size(); ++I) NEAR(EvalCurve(T, V, M, T[I]), V[I], 1e-9);
-	for (size_t I = 0; I + 1 < T.size(); ++I)
-	{
-		for (double X = T[I]; X <= T[I + 1]; X += 0.1)
-		{
-			const double Y = EvalCurve(T, V, M, X);
-			CHECK(Y >= std::min(V[I], V[I + 1]) - 1e-9 && Y <= std::max(V[I], V[I + 1]) + 1e-9); // never past a pose
-		}
-	}
-	CHECK(EvalCurve(T, V, M, 12) < 3.0); // the hold holds
-	const std::vector<double> Flat = SettledSlopes({ 0, 5, 10 }, { 4, 4, 9 });
-	NEAR(Flat[1], 0.0, 0.0); // a planted foot stays planted until it lifts
 }
 
 int main()

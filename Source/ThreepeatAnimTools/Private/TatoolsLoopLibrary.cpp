@@ -1754,15 +1754,15 @@ namespace TatoolsLoop
 			TArray<FKeyHandle> OldKeys;
 			Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(Take.First), TRangeBound<FFrameNumber>::Inclusive(Take.Last)), nullptr, &OldKeys);
 			Channel->DeleteKeys(OldKeys);
-			const std::vector<double> Slopes = SettledSlopes(Frames, Values);
 			for (size_t Index = 0; Index < Frames.size(); ++Index)
 			{
-				FMovieSceneFloatValue Key(float(Values[Index]));
+				FMovieSceneFloatValue Key(static_cast<float>(Values[Index]));
 				Key.InterpMode = Index + 1 < Frames.size() ? RCIM_Cubic : LastMode;
-				Key.TangentMode = RCTM_User;
-				Key.Tangent.ArriveTangent = Key.Tangent.LeaveTangent = float(Slopes[Index] / Take.Step.Value);
+				// Never swings past a key, also after the animator has moved some.
+				Key.TangentMode = RCTM_SmartAuto;
 				Channel->GetData().UpdateOrAddKey(Take.First + FFrameNumber(FMath::RoundToInt32(Frames[Index] * Take.Step.Value)), Key);
 			}
+			Channel->AutoSetTangents();
 		}
 	};
 
@@ -1819,31 +1819,40 @@ namespace TatoolsLoop
 		return Lower.Contains(TEXT("switch")) || Lower.Contains(TEXT("fk_ik")) || Lower.Contains(TEXT("ik_fk"));
 	}
 
-	/** Puts new values on the frames between two keys, with no more keys than needed. The two keys stay as they are. */
-	static void FitBetween(FMovieSceneFloatChannel* Channel, const FTake& Take, int32 From, int32 To, const TArray<double>& Wanted)
+	/** Takes out the keys between two frames. The keys on the two frames stay. */
+	static void DeleteBetween(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To)
 	{
+		// GetKeys counts an exclusive bound as part of the range, which would take the two keys as well.
+		const FFrameNumber OneTick(1);
 		TArray<FKeyHandle> OldKeys;
-		Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Exclusive(Take.Times[From]), TRangeBound<FFrameNumber>::Exclusive(Take.Times[To])), nullptr, &OldKeys);
+		Channel->GetKeys(TRange<FFrameNumber>::Inclusive(From + OneTick, To - OneTick), nullptr, &OldKeys);
 		Channel->DeleteKeys(OldKeys);
+	}
+
+	/** Adds keys after the frame From until the curve follows Wanted, which starts there. Returns false when it already did. */
+	static bool AddMissingKeys(FMovieSceneFloatChannel* Channel, const FTake& Take, int32 From, const TArray<double>& Wanted)
+	{
+		bool bAdded = false;
 		while (true)
 		{
 			int32 Worst = INDEX_NONE;
 			double WorstError = 0.02;
-			for (int32 Index = From + 1; Index < To; ++Index)
+			for (int32 Index = 1; Index + 1 < Wanted.Num(); ++Index)
 			{
-				const double Error = FMath::Abs(Sample(Channel, Take.Times[Index]) - Wanted[Index - From]);
+				const double Error = FMath::Abs(Sample(Channel, Take.Times[From + Index]) - Wanted[Index]);
 				if (Error > WorstError)
 				{
 					WorstError = Error;
 					Worst = Index;
 				}
 			}
-			if (Worst == INDEX_NONE || Channel->GetData().FindKey(Take.Times[Worst]) != INDEX_NONE)
+			if (Worst == INDEX_NONE || Channel->GetData().FindKey(Take.Times[From + Worst]) != INDEX_NONE)
 			{
-				return;
+				return bAdded;
 			}
-			Channel->AddCubicKey(Take.Times[Worst], float(Wanted[Worst - From]));
+			Channel->AddCubicKey(Take.Times[From + Worst], float(Wanted[Worst]));
 			Channel->AutoSetTangents();
+			bAdded = true;
 		}
 	}
 
@@ -1858,6 +1867,13 @@ namespace TatoolsLoop
 		{
 			return 0;
 		}
+		struct FFit
+		{
+			FMovieSceneFloatChannel* Channel;
+			int32 From;
+			TArray<double> Wanted;
+		};
+		TArray<FFit> Fits;
 		int32 NumHeld = 0;
 		for (int32 Pose = 0; Pose + 1 < World.Num(); ++Pose)
 		{
@@ -1884,7 +1900,8 @@ namespace TatoolsLoop
 				}
 				Slide = FMath::Max(Slide, FVector::Dist(Target.GetLocation(), Now.World[Index].GetLocation()));
 				Turn = FMath::Max(Turn, Target.GetRotation().AngularDistance(Now.World[Index].GetRotation()));
-				const FTransform Local = Target * Now.Parent[Index].Inverse();
+				// Controls on the right side of a rig are often mirrored. Multiplying by an inverse goes wrong there.
+				const FTransform Local = Target.GetRelativeTransform(Now.Parent[Index]);
 				const FRotator Rotator = Local.Rotator();
 				LastRotation = NearestEuler({ Rotator.Roll, Rotator.Pitch, Rotator.Yaw }, LastRotation);
 				const double Values[6] = { Local.GetLocation().X, Local.GetLocation().Y, Local.GetLocation().Z, LastRotation.X, LastRotation.Y, LastRotation.Z };
@@ -1902,10 +1919,21 @@ namespace TatoolsLoop
 				FMovieSceneFloatChannel* Channel = Axis < 3 ? Foot.Channels.Location[Axis] : Foot.Channels.Rotation[Axis - 3];
 				if (IsAnimated(Channel))
 				{
-					FitBetween(Channel, Take, From, To, Wanted[Axis]);
+					DeleteBetween(Channel, Take.Times[From], Take.Times[To]);
+					Fits.Add({ Channel, From, MoveTemp(Wanted[Axis]) });
 				}
 			}
 			++NumHeld;
+		}
+		// Keys after a pose also change how the curve arrives there, so go round until every stretch fits.
+		bool bAdded = true;
+		for (int32 Round = 0; bAdded && Round < 5; ++Round)
+		{
+			bAdded = false;
+			for (const FFit& Fit : Fits)
+			{
+				bAdded |= AddMissingKeys(Fit.Channel, Take, Fit.From, Fit.Wanted);
+			}
 		}
 		return NumHeld;
 	}
@@ -1924,9 +1952,19 @@ namespace TatoolsLoop
 			if (IsFoot(Key.Name))
 			{
 				FootCarriers.Add(Key.Name);
-				for (const FRigElementKey& Parent : Hierarchy->GetParents(Key, true))
+				TArray<FRigElementKey> Pending = { Key };
+				while (Pending.Num() > 0)
 				{
-					FootCarriers.Add(Parent.Name);
+					const FRigElementKey Child = Pending.Pop();
+					for (const FRigElementKey& Parent : Hierarchy->GetParents(Child, false))
+					{
+						// Every space a control could switch to is listed as a parent. Those it does not use have no weight.
+						if (!Hierarchy->GetParentWeight(Child, Parent).IsAlmostZero() && !FootCarriers.Contains(Parent.Name))
+						{
+							FootCarriers.Add(Parent.Name);
+							Pending.Add(Parent);
+						}
+					}
 				}
 			}
 		}
@@ -2092,14 +2130,14 @@ namespace TatoolsLoop
 		}
 
 		TArray<FText> Lines;
-		Lines.Add(FText::Format(LOCTEXT("MsgSplined", "Smoothed {0} poses on {1} controls and kept {2} holds."), FText::AsNumber(int32(Poses.size())), FText::AsNumber(NumControls), FText::AsNumber(NumHolds)));
+		Lines.Add(FText::Format(LOCTEXT("MsgSplined", "Smoothed {0} poses on {1} {1}|plural(one=control,other=controls) and kept {2} {2}|plural(one=hold,other=holds)."), FText::AsNumber(int32(Poses.size())), FText::AsNumber(NumControls), FText::AsNumber(NumHolds)));
 		if (NumLinedUp > 0)
 		{
-			Lines.Add(FText::Format(LOCTEXT("MsgLinedUp", "{0} poses had keys one frame apart. They now share one frame."), FText::AsNumber(NumLinedUp)));
+			Lines.Add(FText::Format(LOCTEXT("MsgLinedUp", "Lined up {0} {0}|plural(one=pose,other=poses) that had keys one frame apart."), FText::AsNumber(NumLinedUp)));
 		}
 		if (NumFeetHeld > 0)
 		{
-			Lines.Add(FText::Format(LOCTEXT("MsgFeetHeld", "Held planted feet still {0} times while the character moved over them."), FText::AsNumber(NumFeetHeld)));
+			Lines.Add(FText::Format(LOCTEXT("MsgFeetHeld", "Held planted feet still {0} {0}|plural(one=time,other=times) while the character moved over them."), FText::AsNumber(NumFeetHeld)));
 		}
 		const TArray<FText> LegsInFK = GetLegsInFK(Take);
 		if (LegsInFK.Num() > 0)
