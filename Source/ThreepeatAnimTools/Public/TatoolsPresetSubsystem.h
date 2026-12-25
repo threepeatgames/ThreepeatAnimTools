@@ -149,6 +149,11 @@ private:
 
 	/** Rig class path of the rig last passed to NotifyRigChanged. */
 	FString CurrentRigClass;
+	TWeakObjectPtr<UControlRig> CurrentRig;
+	FSoftObjectPath CurrentSkeleton;
+
+	/** Picks the preset for the current character again, after something other than the character changed. */
+	void Rematch();
 	/** Rig class path to the preset the user picked for it. */
 	TMap<FString, FString> ChosenByRig;
 };

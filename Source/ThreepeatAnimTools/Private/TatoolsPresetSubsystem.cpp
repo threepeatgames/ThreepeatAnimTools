@@ -319,6 +319,7 @@ bool UTatoolsPresetSubsystem::DeletePreset(const FString& Name, FString& OutErro
 		return false;
 	}
 	ReloadPresets();
+	Rematch();
 	return true;
 }
 
@@ -464,7 +465,12 @@ void UTatoolsPresetSubsystem::SetPresetLocked(bool bInLocked)
 {
 	bLocked = bInLocked;
 	SaveSettings();
-	OnChanged.Broadcast();
+	Rematch();
+}
+
+void UTatoolsPresetSubsystem::Rematch()
+{
+	NotifyRigChanged(CurrentRig.Get(), CurrentSkeleton);
 }
 
 int32 UTatoolsPresetSubsystem::ScorePreset(const FTatoolsPickerPreset& Preset, const FString& RigClass, const FSoftObjectPath& Skeleton, const TSet<FName>& RigControls)
@@ -501,6 +507,8 @@ int32 UTatoolsPresetSubsystem::ScorePreset(const FTatoolsPickerPreset& Preset, c
 
 void UTatoolsPresetSubsystem::NotifyRigChanged(UControlRig* Rig, const FSoftObjectPath& Skeleton)
 {
+	CurrentRig = Rig;
+	CurrentSkeleton = Skeleton;
 	CurrentRigClass = Rig ? TatoolsPrivate::GetRigPath(*Rig) : FString();
 	MatchState = ETatoolsMatch::None;
 	Conflicts.Reset();
