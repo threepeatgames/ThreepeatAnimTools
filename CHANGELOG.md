@@ -17,6 +17,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
 - **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
+- **Blocking to spline**: turns stepped poses into smooth motion. Poses stay on their frames, holds stay holds, and planted feet stay put.
 - **Switch IK/FK** without changing the pose (#11).
 - **Clean up**: hold planted feet still, also on retargeted clips where every step slides, remove shaking from keys or clips, and take out keys that are not needed.
 - **Clean up take**: one button that smooths the keys, matches the travel to the steps, locks planted feet and reduces keys, with one undo. Also available to Blueprints and Python.

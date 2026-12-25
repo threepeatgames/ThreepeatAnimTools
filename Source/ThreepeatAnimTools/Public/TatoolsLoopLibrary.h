@@ -165,6 +165,32 @@ struct THREEPEATANIMTOOLS_API FTatoolsCleanUpSettings
 	float KeyTolerance = 0.1f;
 };
 
+/** How stepped blocking becomes smooth motion. */
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsBlockingSettings
+{
+	GENERATED_BODY()
+
+	/** How quickly the character moves from pose to pose. Higher makes the moves shorter and the holds longer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Blocking", meta = (ClampMin = "0.1", UIMin = "0.25", UIMax = "4.0"))
+	float MoveSpeed = 1.f;
+
+	/**
+	 * How far a held pose drifts towards the next one, so that the character does not freeze. 0.03 is 3% of the way.
+	 * The feet, and the controls that carry them, never drift.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Blocking", meta = (ClampMin = "0.0", ClampMax = "0.5", UIMax = "0.2"))
+	float HoldDrift = 0.03f;
+
+	/** Leave controls without stepped keys alone. Turn it off to treat every key in the range as a pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Blocking")
+	bool bOnlySteppedKeys = true;
+
+	/** The IK controls that place the feet. For modular rigs, leave out the module. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Blocking")
+	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl") };
+};
+
 /** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */
 USTRUCT(BlueprintType)
 struct THREEPEATANIMTOOLS_API FTatoolsBatchSettings
@@ -238,6 +264,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
 	static bool CleanUpTake(const FTatoolsCleanUpSettings& Settings, FString& OutMessage);
+
+	/**
+	 * Turns stepped blocking into smooth motion over the Sequencer selection range or the playback range. Every pose stays
+	 * as it is on its frame. Where there is time to hold a pose, a key is added where the move out of it starts. Feet that
+	 * are in one place in two poses stay there in between. With controls selected, only those change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Blocking")
+	static bool BlockingToSpline(const FTatoolsBlockingSettings& Settings, FString& OutMessage);
 
 	/** Makes a copy of an Anim Sequence without the shaking. The original is not changed. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")

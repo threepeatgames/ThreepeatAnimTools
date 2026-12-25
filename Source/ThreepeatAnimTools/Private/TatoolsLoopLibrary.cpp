@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "TatoolsLoopLibrary.h"
+#include "Core/TatoolsBlockingMath.h"
 #include "Core/TatoolsLoopMath.h"
 #include "Core/TatoolsMotionMath.h"
 #include "TatoolsChannels.h"
@@ -1705,6 +1706,478 @@ namespace TatoolsLoop
 		OutMessage = FText::Format(LOCTEXT("MsgReducedKeys", "Removed {0} of {1} keys."), FText::AsNumber(NumRemoved), FText::AsNumber(NumBefore));
 		return EStep::Done;
 	}
+
+	// ---------------------------------------------------------------- Blocking to spline
+
+	/** One curve of a blocked control. Frames count from the start of the range. */
+	struct FBlockCurve
+	{
+		FMovieSceneFloatChannel* Channel = nullptr;
+		std::vector<double> KeyFrames, KeyValues;
+		/** What the curve holds up to its first key in the range. */
+		double Before = 0.0;
+		/** How the last key in the range leads to the ones after it. */
+		ERichCurveInterpMode LastMode = RCIM_Cubic;
+		bool bStepped = false;
+		std::vector<double> AtPoses;
+		/** The keys before and after the range, as they were. */
+		TArray<FMovieSceneFloatValue> Outside;
+
+		void Read(const FTake& Take, FMovieSceneFloatChannel* InChannel)
+		{
+			Channel = InChannel;
+			const TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
+			const TArrayView<const FMovieSceneFloatValue> Values = Channel->GetData().GetValues();
+			Before = Times.Num() > 0 ? Values[0].Value : 0.0;
+			for (int32 Index = 0; Index < Times.Num(); ++Index)
+			{
+				if (Times[Index] < Take.First || Times[Index] > Take.Last)
+				{
+					Outside.Add(Values[Index]);
+				}
+				if (Times[Index] < Take.First)
+				{
+					Before = Values[Index].Value;
+				}
+				else if (Times[Index] <= Take.Last)
+				{
+					KeyFrames.push_back(double((Times[Index] - Take.First).Value) / Take.Step.Value);
+					KeyValues.push_back(Values[Index].Value);
+					bStepped |= Values[Index].InterpMode == RCIM_Constant;
+					LastMode = Index + 1 < Times.Num() ? Values[Index].InterpMode.GetValue() : RCIM_Cubic;
+				}
+			}
+		}
+
+		bool Varies() const
+		{
+			return std::any_of(AtPoses.begin(), AtPoses.end(), [this](double Value) { return std::fabs(Value - AtPoses[0]) > 1e-4; });
+		}
+
+		/** Replaces the keys in the range. */
+		void Write(const FTake& Take, const std::vector<double>& Frames, const std::vector<double>& Values) const
+		{
+			TArray<FKeyHandle> OldKeys;
+			Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(Take.First), TRangeBound<FFrameNumber>::Inclusive(Take.Last)), nullptr, &OldKeys);
+			Channel->DeleteKeys(OldKeys);
+			for (size_t Index = 0; Index < Frames.size(); ++Index)
+			{
+				FMovieSceneFloatValue Key(static_cast<float>(Values[Index]));
+				Key.InterpMode = Index + 1 < Frames.size() ? RCIM_Cubic : LastMode;
+				// Never swings past a key, also after the animator has moved some.
+				Key.TangentMode = RCTM_SmartAuto;
+				Channel->GetData().UpdateOrAddKey(Take.First + FFrameNumber(FMath::RoundToInt32(Frames[Index] * Take.Step.Value)), Key);
+			}
+			Channel->AutoSetTangents();
+		}
+
+		/** Each automatic tangent depends on the ones next to it, so new keys in the range also bend the curve far outside it. */
+		void RestoreOutside(const FTake& Take) const
+		{
+			const TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
+			const TArrayView<FMovieSceneFloatValue> Values = Channel->GetData().GetValues();
+			for (int32 Index = 0, Next = 0; Index < Times.Num() && Next < Outside.Num(); ++Index)
+			{
+				if (Times[Index] < Take.First || Times[Index] > Take.Last)
+				{
+					Values[Index] = Outside[Next++];
+				}
+			}
+		}
+	};
+
+	struct FBlockControl
+	{
+		FName Name;
+		FControlChannels Channels;
+		FBlockCurve Location[3], Rotation[3];
+		TArray<FBlockCurve> Other;
+		/** A foot, or something that carries one. Any drift would make the foot slide. */
+		bool bCarriesFoot = false;
+
+		void ForEach(TFunctionRef<void(FBlockCurve&)> Func)
+		{
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				Func(Location[Axis]);
+				Func(Rotation[Axis]);
+			}
+			for (FBlockCurve& Curve : Other)
+			{
+				Func(Curve);
+			}
+		}
+
+		FVec3 At(const FBlockCurve (&Curves)[3], size_t Pose) const
+		{
+			auto Get = [Pose](const FBlockCurve& Curve) { return Curve.AtPoses.empty() ? 0.0 : Curve.AtPoses[Pose]; };
+			return { Get(Curves[0]), Get(Curves[1]), Get(Curves[2]) };
+		}
+
+		/** How far the control goes between two poses. Turning counts as moving something 30 cm away. Centimeters. */
+		double GetDistance(size_t From, size_t To) const
+		{
+			const FVec3 A = At(Location, From), B = At(Location, To), RA = At(Rotation, From), RB = At(Rotation, To);
+			const double Turn = FRotator(RA.Y, RA.Z, RA.X).Quaternion().AngularDistance(FRotator(RB.Y, RB.Z, RB.X).Quaternion());
+			double Distance = FMath::Sqrt(FMath::Square(Length({ B.X - A.X, B.Y - A.Y, B.Z - A.Z })) + FMath::Square(30.0 * Turn));
+			for (const FBlockCurve& Curve : Other)
+			{
+				// Sliders and scales mostly run from 0 to 1. A smile takes about as long as a small move.
+				if (!Curve.AtPoses.empty())
+				{
+					Distance = FMath::Max(Distance, FMath::Min(10.0 * FMath::Abs(Curve.AtPoses[To] - Curve.AtPoses[From]), 20.0));
+				}
+			}
+			return Distance;
+		}
+	};
+
+	/** Float switches, such as IK/FK. Halfway between two poses they would show neither limb. */
+	static bool IsSwitch(const FName& Name)
+	{
+		const FString Lower = Name.ToString().ToLower();
+		return Lower.Contains(TEXT("switch")) || Lower.Contains(TEXT("fk_ik")) || Lower.Contains(TEXT("ik_fk"));
+	}
+
+	/** Takes out the keys between two frames. The keys on the two frames stay. */
+	static void DeleteBetween(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To)
+	{
+		// GetKeys counts an exclusive bound as part of the range, which would take the two keys as well.
+		const FFrameNumber OneTick(1);
+		TArray<FKeyHandle> OldKeys;
+		Channel->GetKeys(TRange<FFrameNumber>::Inclusive(From + OneTick, To - OneTick), nullptr, &OldKeys);
+		Channel->DeleteKeys(OldKeys);
+	}
+
+	/** Adds keys after the frame From until the curve follows Wanted, which starts there. Returns false when it already did. */
+	static bool AddMissingKeys(FMovieSceneFloatChannel* Channel, const FTake& Take, int32 From, const TArray<double>& Wanted)
+	{
+		bool bAdded = false;
+		while (true)
+		{
+			int32 Worst = INDEX_NONE;
+			double WorstError = 0.02;
+			for (int32 Index = 1; Index + 1 < Wanted.Num(); ++Index)
+			{
+				const double Error = FMath::Abs(Sample(Channel, Take.Times[From + Index]) - Wanted[Index]);
+				if (Error > WorstError)
+				{
+					WorstError = Error;
+					Worst = Index;
+				}
+			}
+			if (Worst == INDEX_NONE || Channel->GetData().FindKey(Take.Times[From + Worst]) != INDEX_NONE)
+			{
+				return bAdded;
+			}
+			Channel->AddCubicKey(Take.Times[From + Worst], float(Wanted[Worst]));
+			Channel->AutoSetTangents();
+			bAdded = true;
+		}
+	}
+
+	/**
+	 * A foot that is in one place in two poses stays there in between, also while the root control moves underneath it.
+	 * World holds where the foot is in each pose. Returns how many times it had to be held.
+	 */
+	static int32 HoldFootBetweenPoses(const FTake& Take, const FBlockControl& Foot, const std::vector<FBlockPose>& Poses, const TArray<FTransform>& World)
+	{
+		FTracked Now;
+		if (World.Num() != int32(Poses.size()) || !Now.Read(Take, Foot.Name, Foot.Channels))
+		{
+			return 0;
+		}
+		struct FFit
+		{
+			FMovieSceneFloatChannel* Channel;
+			int32 From;
+			TArray<double> Wanted;
+		};
+		TArray<FFit> Fits;
+		int32 NumHeld = 0;
+		for (int32 Pose = 0; Pose + 1 < World.Num(); ++Pose)
+		{
+			const int32 From = FMath::RoundToInt32(Poses[size_t(Pose)].Frame), To = FMath::RoundToInt32(Poses[size_t(Pose) + 1].Frame);
+			const FTransform& A = World[Pose];
+			const FTransform& B = World[Pose + 1];
+			if (FVector::Dist(A.GetLocation(), B.GetLocation()) > 1.0)
+			{
+				continue;
+			}
+			// A foot that rolls or pivots in place keeps the turn it has.
+			const bool bHoldTurn = A.GetRotation().AngularDistance(B.GetRotation()) < FMath::DegreesToRadians(3.0);
+			TArray<double> Wanted[6];
+			double Slide = 0.0, Turn = 0.0;
+			FVec3 LastRotation = Sample3(Foot.Channels.Rotation, Take.Times[From]);
+			for (int32 Index = From; Index <= To; ++Index)
+			{
+				FTransform Target = Now.World[Index];
+				const double Alpha = double(Index - From) / FMath::Max(To - From, 1);
+				Target.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), Alpha));
+				if (bHoldTurn)
+				{
+					Target.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), Alpha));
+				}
+				Slide = FMath::Max(Slide, FVector::Dist(Target.GetLocation(), Now.World[Index].GetLocation()));
+				Turn = FMath::Max(Turn, Target.GetRotation().AngularDistance(Now.World[Index].GetRotation()));
+				// Controls on the right side of a rig are often mirrored. Multiplying by an inverse goes wrong there.
+				const FTransform Local = Target.GetRelativeTransform(Now.Parent[Index]);
+				const FRotator Rotator = Local.Rotator();
+				LastRotation = NearestEuler({ Rotator.Roll, Rotator.Pitch, Rotator.Yaw }, LastRotation);
+				const double Values[6] = { Local.GetLocation().X, Local.GetLocation().Y, Local.GetLocation().Z, LastRotation.X, LastRotation.Y, LastRotation.Z };
+				for (int32 Axis = 0; Axis < 6; ++Axis)
+				{
+					Wanted[Axis].Add(Values[Axis]);
+				}
+			}
+			if (Slide < 0.1 && Turn < FMath::DegreesToRadians(0.2))
+			{
+				continue;
+			}
+			for (int32 Axis = 0; Axis < 6; ++Axis)
+			{
+				FMovieSceneFloatChannel* Channel = Axis < 3 ? Foot.Channels.Location[Axis] : Foot.Channels.Rotation[Axis - 3];
+				if (IsAnimated(Channel))
+				{
+					DeleteBetween(Channel, Take.Times[From], Take.Times[To]);
+					Fits.Add({ Channel, From, MoveTemp(Wanted[Axis]) });
+				}
+			}
+			++NumHeld;
+		}
+		// Keys after a pose also change how the curve arrives there, so go round until every stretch fits.
+		bool bAdded = true;
+		for (int32 Round = 0; bAdded && Round < 5; ++Round)
+		{
+			bAdded = false;
+			for (const FFit& Fit : Fits)
+			{
+				bAdded |= AddMissingKeys(Fit.Channel, Take, Fit.From, Fit.Wanted);
+			}
+		}
+		return NumHeld;
+	}
+
+	/** Changes every control when Only is empty. */
+	static EStep BlockingStep(const FTake& Take, const FTatoolsBlockingSettings& Settings, const TSet<FName>& Only, FText& OutMessage)
+	{
+		UControlRig* Rig = Take.Rig.Rig.Get();
+		const URigHierarchy* Hierarchy = Rig->GetHierarchy();
+		UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Take.Section);
+		auto IsFoot = [&Settings](const FName& Name) { return Settings.FootControls.Contains(Name) || Settings.FootControls.Contains(TatoolsPrivate::WithoutModule(Name)); };
+
+		TSet<FName> FootCarriers;
+		for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Control))
+		{
+			if (IsFoot(Key.Name))
+			{
+				FootCarriers.Add(Key.Name);
+				TArray<FRigElementKey> Pending = { Key };
+				while (Pending.Num() > 0)
+				{
+					const FRigElementKey Child = Pending.Pop();
+					for (const FRigElementKey& Parent : Hierarchy->GetParents(Child, false))
+					{
+						// Every space a control could switch to is listed as a parent. Those it does not use have no weight.
+						if (!Hierarchy->GetParentWeight(Child, Parent).IsAlmostZero() && !FootCarriers.Contains(Parent.Name))
+						{
+							FootCarriers.Add(Parent.Name);
+							Pending.Add(Parent);
+						}
+					}
+				}
+			}
+		}
+
+		TArray<FBlockControl> Controls;
+		TArray<FText> ChangesSpace;
+		std::vector<std::vector<double>> KeyFrames;
+		for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Take.Section, Only))
+		{
+			if (IsSwitch(Pair.Key))
+			{
+				continue;
+			}
+			FBlockControl Control;
+			Control.Name = Pair.Key;
+			Control.Channels = Pair.Value;
+			Control.bCarriesFoot = FootCarriers.Contains(Pair.Key);
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if (Pair.Value.Location[Axis])
+				{
+					Control.Location[Axis].Read(Take, Pair.Value.Location[Axis]);
+				}
+				if (Pair.Value.Rotation[Axis])
+				{
+					Control.Rotation[Axis].Read(Take, Pair.Value.Rotation[Axis]);
+				}
+			}
+			for (FMovieSceneFloatChannel* Channel : Pair.Value.Other)
+			{
+				Control.Other.AddDefaulted_GetRef().Read(Take, Channel);
+			}
+			bool bHasKeys = false, bStepped = false;
+			Control.ForEach([&](FBlockCurve& Curve)
+			{
+				bHasKeys |= !Curve.KeyFrames.empty();
+				bStepped |= Curve.bStepped;
+			});
+			if (!bHasKeys || (Settings.bOnlySteppedKeys && !bStepped))
+			{
+				continue;
+			}
+			// Values on both sides of a change of space do not belong together, so nothing can go in between.
+			const FSpaceControlNameAndChannel* Space = RigSection ? RigSection->GetSpaceChannel(Pair.Key) : nullptr;
+			if (Space && Space->SpaceCurve.GetNumKeys() > 1)
+			{
+				ChangesSpace.Add(FText::FromName(Pair.Key));
+				continue;
+			}
+			Control.ForEach([&KeyFrames](FBlockCurve& Curve) { KeyFrames.push_back(Curve.KeyFrames); });
+			Controls.Add(MoveTemp(Control));
+		}
+		const std::vector<FBlockPose> Poses = FindPoses(KeyFrames);
+		if (Poses.size() < 2)
+		{
+			OutMessage = Settings.bOnlySteppedKeys
+				? LOCTEXT("MsgNoStepped", "There are no two poses with stepped keys in this range. Set the keys of your blocking to Constant, or turn off Only Stepped Keys.")
+				: LOCTEXT("MsgNoPoses", "There are no two poses in this range.");
+			return EStep::Skipped;
+		}
+
+		// Read where the feet are before any key changes.
+		TArray<FFrameNumber> PoseTimes;
+		int32 NumLinedUp = 0;
+		for (const FBlockPose& Pose : Poses)
+		{
+			PoseTimes.Add(Take.First + FFrameNumber(FMath::RoundToInt32(Pose.Frame * Take.Step.Value)));
+			NumLinedUp += Pose.Last > Pose.First ? 1 : 0;
+		}
+		TMap<FName, TArray<FTransform>> FeetInPoses;
+		for (const FBlockControl& Control : Controls)
+		{
+			if (IsFoot(Control.Name))
+			{
+				FeetInPoses.Add(Control.Name, UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(Take.Section->GetTypedOuter<ULevelSequence>(), Rig, Control.Name, PoseTimes, EMovieSceneTimeUnit::TickResolution));
+			}
+		}
+
+		for (FBlockControl& Control : Controls)
+		{
+			Control.ForEach([&Poses](FBlockCurve& Curve)
+			{
+				if (!Curve.KeyFrames.empty())
+				{
+					Curve.AtPoses = ValuesAtPoses(Curve.KeyFrames, Curve.KeyValues, Curve.Before, Poses);
+				}
+			});
+			// Two poses can write nearly the same rotation half a turn or a full turn apart. In between it would spin.
+			if (!Control.Rotation[0].AtPoses.empty() && !Control.Rotation[1].AtPoses.empty() && !Control.Rotation[2].AtPoses.empty())
+			{
+				for (size_t Pose = 1; Pose < Poses.size(); ++Pose)
+				{
+					const FVec3 Value = NearestEuler(Control.At(Control.Rotation, Pose), Control.At(Control.Rotation, Pose - 1));
+					Control.Rotation[0].AtPoses[Pose] = Value.X;
+					Control.Rotation[1].AtPoses[Pose] = Value.Y;
+					Control.Rotation[2].AtPoses[Pose] = Value.Z;
+				}
+			}
+		}
+
+		// One leave frame for the whole character, so that the keys stay in columns and are easy to retime.
+		std::vector<double> Leave;
+		int32 NumHolds = 0;
+		for (size_t Pose = 0; Pose + 1 < Poses.size(); ++Pose)
+		{
+			double Distance = 0.0;
+			for (const FBlockControl& Control : Controls)
+			{
+				Distance = FMath::Max(Distance, Control.GetDistance(Pose, Pose + 1));
+			}
+			const double Move = MoveFrames(Distance, Take.FramesPerSecond, Settings.MoveSpeed);
+			Leave.push_back(Distance < 0.01 ? -1.0 : LeaveFrame(Poses[Pose].Frame, Poses[Pose + 1].Frame, Move, 3.0));
+			NumHolds += Leave.back() >= 0.0 ? 1 : 0;
+		}
+
+		Take.Modify();
+		int32 NumControls = 0;
+		for (FBlockControl& Control : Controls)
+		{
+			const double Drift = Control.bCarriesFoot ? 0.0 : FMath::Clamp(double(Settings.HoldDrift), 0.0, 0.5);
+			bool bChanged = false;
+			Control.ForEach([&](FBlockCurve& Curve)
+			{
+				if (Curve.AtPoses.empty())
+				{
+					return;
+				}
+				bChanged = true;
+				std::vector<double> Frames, Values;
+				if (!Curve.Varies())
+				{
+					// Nothing moves here. Keep the keys it has instead of adding a full column to every curve.
+					Curve.Write(Take, Curve.KeyFrames, Curve.KeyValues);
+					return;
+				}
+				for (size_t Pose = 0; Pose < Poses.size(); ++Pose)
+				{
+					Frames.push_back(Poses[Pose].Frame);
+					Values.push_back(Curve.AtPoses[Pose]);
+					if (Pose < Leave.size() && Leave[Pose] >= 0.0)
+					{
+						Frames.push_back(Leave[Pose]);
+						Values.push_back(FMath::Lerp(Curve.AtPoses[Pose], Curve.AtPoses[Pose + 1], Drift));
+					}
+				}
+				Curve.Write(Take, Frames, Values);
+			});
+			NumControls += bChanged ? 1 : 0;
+		}
+		Take.Changed();
+
+		int32 NumFeetHeld = 0;
+		for (const FBlockControl& Control : Controls)
+		{
+			if (const TArray<FTransform>* World = FeetInPoses.Find(Control.Name))
+			{
+				NumFeetHeld += HoldFootBetweenPoses(Take, Control, Poses, *World);
+			}
+		}
+		for (FBlockControl& Control : Controls)
+		{
+			Control.ForEach([&Take](FBlockCurve& Curve)
+			{
+				if (!Curve.AtPoses.empty())
+				{
+					Curve.RestoreOutside(Take);
+				}
+			});
+		}
+		Take.Changed();
+
+		TArray<FText> Lines;
+		Lines.Add(FText::Format(LOCTEXT("MsgSplined", "Smoothed {0} poses on {1} {1}|plural(one=control,other=controls) and kept {2} {2}|plural(one=hold,other=holds)."), FText::AsNumber(int32(Poses.size())), FText::AsNumber(NumControls), FText::AsNumber(NumHolds)));
+		if (NumLinedUp > 0)
+		{
+			Lines.Add(FText::Format(LOCTEXT("MsgLinedUp", "Lined up {0} {0}|plural(one=pose,other=poses) that had keys one frame apart."), FText::AsNumber(NumLinedUp)));
+		}
+		if (NumFeetHeld > 0)
+		{
+			Lines.Add(FText::Format(LOCTEXT("MsgFeetHeld", "Held planted feet still {0} {0}|plural(one=time,other=times) while the character moved over them."), FText::AsNumber(NumFeetHeld)));
+		}
+		const TArray<FText> LegsInFK = GetLegsInFK(Take);
+		if (LegsInFK.Num() > 0)
+		{
+			Lines.Add(FText::Format(LOCTEXT("MsgFKFeetSlide", "The legs use FK ({0}), so planted feet can slide between poses. Block the legs in IK to keep them still."), FText::Join(FText::AsCultureInvariant(TEXT(", ")), LegsInFK)));
+		}
+		if (ChangesSpace.Num() > 0)
+		{
+			Lines.Add(FText::Format(LOCTEXT("MsgChangesSpace", "Left stepped, because they change space: {0}."), FText::Join(FText::AsCultureInvariant(TEXT(", ")), ChangesSpace)));
+		}
+		OutMessage = FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
+		return EStep::Done;
+	}
 }
 
 bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FString& OutMessage)
@@ -1729,6 +2202,14 @@ bool UTatoolsLoopLibrary::ReduceSequencerKeys(float Tolerance, FString& OutMessa
 
 	FTake Take;
 	return Take.Open(2, OutMessage) && RunAlone(LOCTEXT("ReduceKeys", "Reduce Keys"), OutMessage, [&](FText& Message) { return ReduceStep(Take, Tolerance, TSet<FName>(Take.Rig.Rig->CurrentControlSelection()), Message); });
+}
+
+bool UTatoolsLoopLibrary::BlockingToSpline(const FTatoolsBlockingSettings& Settings, FString& OutMessage)
+{
+	using namespace TatoolsLoop;
+
+	FTake Take;
+	return Take.Open(2, OutMessage) && RunAlone(LOCTEXT("BlockingToSpline", "Blocking to Spline"), OutMessage, [&](FText& Message) { return BlockingStep(Take, Settings, TSet<FName>(Take.Rig.Rig->CurrentControlSelection()), Message); });
 }
 
 bool UTatoolsLoopLibrary::CleanUpTake(const FTatoolsCleanUpSettings& Settings, FString& OutMessage)

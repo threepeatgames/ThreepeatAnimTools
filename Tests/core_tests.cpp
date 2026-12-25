@@ -1,5 +1,6 @@
 // Engine-free tests for the Tatools loop math and automatic layout.
 //   g++ -std=c++17 -Wall -Wextra -Werror Tests/core_tests.cpp -o core_tests && ./core_tests
+#include "../Source/ThreepeatAnimTools/Private/Core/TatoolsBlockingMath.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLayout.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLoopMath.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsMotionMath.h"
@@ -487,8 +488,32 @@ static void TestMirror()
 	}
 }
 
+static void TestBlocking()
+{
+	// The hand was keyed a frame late on the second pose, and not at all on the third.
+	std::vector<FBlockPose> Poses = FindPoses({ { 0, 12, 24 }, { 0, 12, 24 }, { 0, 13 } });
+	CHECK(Poses.size() == 3);
+	NEAR(Poses[1].Frame, 12.0, 0.0);
+	NEAR(Poses[1].Last, 13.0, 0.0);
+	const std::vector<double> Hand = ValuesAtPoses({ 0, 13 }, { 5, 7 }, 5, Poses);
+	NEAR(Hand[0], 5.0, 0.0);
+	NEAR(Hand[1], 7.0, 0.0);
+	NEAR(Hand[2], 7.0, 0.0); // still held
+	NEAR(ValuesAtPoses({ 12 }, { 3 }, 9, Poses)[0], 9.0, 0.0); // before its first key
+	CHECK(FindPoses({ { 4, 5, 6 }, { 4, 5, 6 } }).size() == 3); // frame by frame on purpose
+	CHECK(FindPoses({}).empty());
+
+
+	CHECK(MoveFrames(100, 24, 1) > MoveFrames(10, 24, 1));
+	NEAR(MoveFrames(50, 24, 2), 0.5 * MoveFrames(50, 24, 1), 1e-9);
+	NEAR(LeaveFrame(0, 24, 9.5, 3), 14.0, 1e-9);
+	CHECK(LeaveFrame(0, 10, 9.5, 3) < 0.0);
+	CHECK(LeaveFrame(0, 8, 20, 3) < 0.0);
+}
+
 int main()
 {
+	TestBlocking();
 	TestInertialOffset();
 	TestScalarLoop();
 	TestTravel();
