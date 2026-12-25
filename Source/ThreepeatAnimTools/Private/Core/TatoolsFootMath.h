@@ -28,6 +28,8 @@ namespace TatoolsCore
 		bool bTurnsWithBody = false;
 		/** What holds the foot at each frame. */
 		std::vector<bool> OnBall, OnHeel;
+		/** How far the planted feet turn with the body at each frame. Radians. */
+		std::vector<double> Turn;
 	};
 
 	/** What to add to a foot control at each frame. The turn is about the up axis, through the control itself. Radians. */
@@ -58,14 +60,7 @@ namespace TatoolsCore
 		return Result;
 	}
 
-	/** Turning speed at a frame. Radians per second. */
-	inline double TurnAt(const std::vector<double>& Headings, int Index, double FramesPerSecond)
-	{
-		const int From = std::max(0, Index - 1), To = std::min(int(Headings.size()) - 1, Index + 1);
-		return To > From ? (Headings[size_t(To)] - Headings[size_t(From)]) * FramesPerSecond / double(To - From) : 0.0;
-	}
-
-	/** The point in the middle of all feet at each frame, which the body turns around. */
+	/** The point in the middle of all feet at each frame, for a character whose hips are not known. */
 	inline std::vector<FVec3> MiddleOf(const std::vector<FFootMotion>& Feet)
 	{
 		std::vector<FVec3> Middle(Feet.empty() ? 0 : Feet[0].Control.size());
@@ -80,71 +75,131 @@ namespace TatoolsCore
 		return Middle;
 	}
 
+	/** How a point moves when it only turns around Center. Turn is in radians per second. */
+	inline FVec3 CarriedBy(const FVec3& Point, const FVec3& Center, double Turn)
+	{
+		return { -Turn * (Point.Y - Center.Y), Turn * (Point.X - Center.X), 0.0 };
+	}
+
+	/** One point of a sole: which way it moves over the ground once the known drift is taken out, and if it is low enough to be planted. */
+	struct FSolePoint
+	{
+		FVec3 Place, Velocity;
+		bool bLow = false;
+		/** A planted point moves slower than this. */
+		double Limit = 0.0;
+	};
+
+	inline std::vector<FSolePoint> SolePoints(const std::vector<FVec3>& Path, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift)
+	{
+		const double Lowest = GetLowest(Path);
+		double Highest = Lowest;
+		for (const FVec3& Point : Path)
+		{
+			Highest = std::max(Highest, Point.Z);
+		}
+		// Retargeted feet that slide often float a little in the middle of a step too.
+		const double MaxHeight = Drift.empty() ? Options.MaxHeight : std::max(Options.MaxHeight, 0.4 * (Highest - Lowest));
+		std::vector<FSolePoint> Result;
+		for (int I = 0; I < int(Path.size()); ++I)
+		{
+			const FVec3 V = VelocityAt(Path, I, FramesPerSecond), D = Drift.empty() ? FVec3() : Drift[size_t(I)];
+			Result.push_back({ Path[size_t(I)], { V.X - D.X, V.Y - D.Y, V.Z }, Path[size_t(I)].Z - Lowest <= MaxHeight, Options.MaxSpeed + 0.5 * Length(D) });
+		}
+		return Result;
+	}
+
 	/**
-	 * Finds the steps of every foot. A frame counts when the ball or the heel is low, and moves like a planted one.
-	 *
-	 * When a finished walk is turned later, every planted foot swings around the body. Its own turning speed and its
-	 * distance from the body say how fast that is, so that much is allowed. But when another foot stands still, the
-	 * character really turns on that foot, and this one is in the air.
+	 * How fast the planted feet turn around the body at each frame, in radians per second. When a finished walk is
+	 * turned later, every planted foot swings around the body at one shared speed. That speed is the one at which most
+	 * low points of the soles, over about half a second, would stand still. A character that really turns does so on
+	 * feet that stand still already, which gives 0.
 	 */
-	inline std::vector<std::vector<FFootStep>> FindSteps(const std::vector<FFootMotion>& Feet, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
+	inline std::vector<double> SharedTurn(const std::vector<std::vector<FSolePoint>>& Soles, const std::vector<FVec3>& Body, double FramesPerSecond)
+	{
+		const int Count = int(Body.size()), Reach = std::max(1, int(0.3 * FramesPerSecond));
+		const int NumSpeeds = 81; // -200 to 200 degrees per second
+		const double Step = 5.0 * 3.14159265358979323846 / 180.0;
+		std::vector<std::vector<double>> Fits(size_t(NumSpeeds), std::vector<double>(size_t(Count), 0.0));
+		for (int Speed = 0; Speed < NumSpeeds; ++Speed)
+		{
+			for (const std::vector<FSolePoint>& Sole : Soles)
+			{
+				for (int I = 0; I < Count; ++I)
+				{
+					const FSolePoint& Point = Sole[size_t(I)];
+					if (Point.bLow)
+					{
+						const FVec3 C = CarriedBy(Point.Place, Body[size_t(I)], (Speed - NumSpeeds / 2) * Step);
+						const double Rest = Length({ Point.Velocity.X - C.X, Point.Velocity.Y - C.Y, Point.Velocity.Z }) / Point.Limit;
+						Fits[size_t(Speed)][size_t(I)] += std::max(0.0, 1.0 - Rest * Rest);
+					}
+				}
+			}
+		}
+		std::vector<double> Result(static_cast<size_t>(Count));
+		for (int I = 0; I < Count; ++I)
+		{
+			auto Total = [&](int Speed)
+			{
+				double Sum = 0.0;
+				for (int Near = std::max(0, I - Reach); Near <= std::min(Count - 1, I + Reach); ++Near)
+				{
+					Sum += Fits[size_t(Speed)][size_t(Near)];
+				}
+				return Sum;
+			};
+			int Best = NumSpeeds / 2;
+			// Only a clear gain over standing still counts as a turn.
+			double Highest = 1.1 * Total(Best) + 1.0;
+			for (int Speed = 0; Speed < NumSpeeds; ++Speed)
+			{
+				const double Now = Total(Speed);
+				if (Now > Highest)
+				{
+					Highest = Now;
+					Best = Speed;
+				}
+			}
+			Result[size_t(I)] = (Best - NumSpeeds / 2) * Step;
+		}
+		return Result;
+	}
+
+	/**
+	 * Finds the steps of every foot. A frame counts when the ball or the heel is low and stands still, or only moves
+	 * along with the turn that the planted feet share. Body is where the hips are.
+	 */
+	inline std::vector<std::vector<FFootStep>> FindSteps(const std::vector<FFootMotion>& Feet, const std::vector<FVec3>& Body, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
 	{
 		std::vector<std::vector<FFootStep>> Result(Feet.size());
-		const std::vector<FVec3> Middle = MiddleOf(Feet);
-		const int Count = int(Middle.size());
-		if (Count < 3)
-		{
-			return Result;
-		}
-		std::vector<double> LowestBall, LowestHeel;
+		const int Count = int(Body.size());
+		std::vector<std::vector<FSolePoint>> Soles;
 		for (const FFootMotion& Foot : Feet)
 		{
-			if (int(Foot.Control.size()) != Count || int(Foot.Ball.size()) != Count || int(Foot.Heel.size()) != Count || int(Foot.Heading.size()) != Count)
+			if (Count < 3 || int(Foot.Control.size()) != Count || int(Foot.Ball.size()) != Count || int(Foot.Heel.size()) != Count)
 			{
 				return Result;
 			}
-			LowestBall.push_back(GetLowest(Foot.Ball));
-			LowestHeel.push_back(GetLowest(Foot.Heel));
+			Soles.push_back(SolePoints(Foot.Ball, FramesPerSecond, Options, Drift));
+			Soles.push_back(SolePoints(Foot.Heel, FramesPerSecond, Options, Drift));
 		}
-		auto DriftAt = [&Drift](int I) { return Drift.empty() ? FVec3() : Drift[size_t(I)]; };
-		// How a point moves when it only turns around the body.
-		auto Carried = [&Middle](const FVec3& P, int I, double Turn) { return FVec3{ -Turn * (P.Y - Middle[size_t(I)].Y), Turn * (P.X - Middle[size_t(I)].X), 0.0 }; };
-		auto Rest = [&](const std::vector<FVec3>& P, int I)
-		{
-			const FVec3 V = VelocityAt(P, I, FramesPerSecond), D = DriftAt(I);
-			return FVec3{ V.X - D.X, V.Y - D.Y, V.Z };
-		};
+		const std::vector<double> Turn = SharedTurn(Soles, Body, FramesPerSecond);
 
 		for (size_t F = 0; F < Feet.size(); ++F)
 		{
-			const FFootMotion& Foot = Feet[F];
-			std::vector<bool> OnBall(static_cast<size_t>(Count)), OnHeel(static_cast<size_t>(Count));
+			std::vector<bool> On[2];
 			std::vector<FContact> Contacts;
 			for (int I = 0; I < Count; ++I)
 			{
-				const double Turn = TurnAt(Foot.Heading, I, FramesPerSecond);
-				bool bRealTurn = false;
-				for (size_t Other = 0; Other < Feet.size() && !bRealTurn; ++Other)
+				for (size_t Part = 0; Part < 2; ++Part)
 				{
-					for (const bool bBall : { true, false })
-					{
-						const std::vector<FVec3>& P = bBall ? Feet[Other].Ball : Feet[Other].Heel;
-						const double Height = P[size_t(I)].Z - (bBall ? LowestBall : LowestHeel)[Other];
-						const double Expected = Length(Carried(P[size_t(I)], I, Turn));
-						bRealTurn |= Other != F && Height <= Options.MaxHeight && Expected > 10.0 && Length(Rest(P, I)) < 0.5 * Expected;
-					}
+					const FSolePoint& Point = Soles[2 * F + Part][size_t(I)];
+					const FVec3& V = Point.Velocity;
+					const FVec3 C = CarriedBy(Point.Place, Body[size_t(I)], Turn[size_t(I)]);
+					On[Part].push_back(Point.bLow && (Length(V) <= Point.Limit || Length({ V.X - C.X, V.Y - C.Y, V.Z }) <= Point.Limit + 0.2 * Length(C)));
 				}
-				auto Planted = [&](const std::vector<FVec3>& P, double Lowest)
-				{
-					const double Height = P[size_t(I)].Z - Lowest;
-					const FVec3 V = Rest(P, I), C = Carried(P[size_t(I)], I, Turn);
-					const double Limit = Options.MaxSpeed + 0.5 * Length(DriftAt(I));
-					return Height <= Options.MaxHeight
-						&& (Length(V) <= Limit || (!bRealTurn && Length({ V.X - C.X, V.Y - C.Y, V.Z }) <= Limit + 0.2 * Length(C)));
-				};
-				OnBall[size_t(I)] = Planted(Foot.Ball, LowestBall[F]);
-				OnHeel[size_t(I)] = Planted(Foot.Heel, LowestHeel[F]);
-				if (!OnBall[size_t(I)] && !OnHeel[size_t(I)])
+				if (!On[0].back() && !On[1].back())
 				{
 					continue;
 				}
@@ -165,19 +220,19 @@ namespace TatoolsCore
 				}
 				FFootStep Step;
 				Step.Frames = Contact;
-				// How much of the motion around the body the foot goes along with: all of it, or none when it turns on its ball.
+				// How much of the shared turn this foot goes along with: all of it, or none when it stands still or turns on its ball.
 				double Along = 0.0, Total = 0.0;
 				for (int I = Contact.First; I <= Contact.Last; ++I)
 				{
-					Step.OnBall.push_back(OnBall[size_t(I)]);
-					Step.OnHeel.push_back(OnHeel[size_t(I)]);
-					const std::vector<FVec3>& P = OnBall[size_t(I)] || !OnHeel[size_t(I)] ? Foot.Ball : Foot.Heel;
-					const FVec3 V = Rest(P, I), C = Carried(P[size_t(I)], I, TurnAt(Foot.Heading, I, FramesPerSecond));
-					Along += V.X * C.X + V.Y * C.Y;
+					Step.OnBall.push_back(On[0][size_t(I)]);
+					Step.OnHeel.push_back(On[1][size_t(I)]);
+					Step.Turn.push_back(Turn[size_t(I)] / FramesPerSecond);
+					const FSolePoint& Point = Soles[2 * F + (On[0][size_t(I)] || !On[1][size_t(I)] ? 0 : 1)][size_t(I)];
+					const FVec3 C = CarriedBy(Point.Place, Body[size_t(I)], Turn[size_t(I)]);
+					Along += Point.Velocity.X * C.X + Point.Velocity.Y * C.Y;
 					Total += C.X * C.X + C.Y * C.Y;
 				}
-				// Under 5 cm/s there is no turn to speak of.
-				Step.bTurnsWithBody = Total > 25.0 * double(Contact.Last - Contact.First + 1) && Along > 0.5 * Total;
+				Step.bTurnsWithBody = Total > 0.0 && Along > 0.5 * Total;
 				Result[F].push_back(Step);
 			}
 		}
@@ -187,9 +242,11 @@ namespace TatoolsCore
 	/**
 	 * Holds the sole still during each step, near its average place, and eases in and out of the hold. The heel holds
 	 * the foot while it lands, then the ball does until the toe leaves, so the foot can still roll. With bHoldTurn, a foot
-	 * that turns with the body keeps the heading it has in the middle of the step.
+	 * that turns with the body is turned back to the heading it has in the middle of the step.
+	 * Set bKeepFirst or bKeepLast when there are keys before or after these frames. A step that is cut off there is held
+	 * where it is at that frame, so that it does not jump.
 	 */
-	inline FFootOffsets HoldSteps(const FFootMotion& Foot, const std::vector<FFootStep>& Steps, double BlendFrames, bool bHoldTurn)
+	inline FFootOffsets HoldSteps(const FFootMotion& Foot, const std::vector<FFootStep>& Steps, double BlendFrames, bool bHoldTurn, bool bKeepFirst = false, bool bKeepLast = false)
 	{
 		const int Count = int(Foot.Control.size());
 		// X, Y, Z and heading, so that one blend does all four.
@@ -202,11 +259,21 @@ namespace TatoolsCore
 		{
 			const FFootStep& Step = Steps[S];
 			const int First = Step.Frames.First, Last = Step.Frames.Last;
+			const bool bFromFirst = bKeepFirst && First == 0, bFromLast = bKeepLast && Last == Count - 1;
 			if (bHoldTurn && Step.bTurnsWithBody)
 			{
+				// Take out only the shared turn, so that the foot can still turn a little of its own while it rolls.
+				double Sum = 0.0;
+				std::vector<double> Turned(1);
+				for (size_t I = 1; I < Step.Turn.size(); ++I)
+				{
+					Sum += 0.5 * (Step.Turn[I - 1] + Step.Turn[I]);
+					Turned.push_back(Sum);
+				}
+				const size_t Middle = bFromFirst ? 0 : bFromLast ? Turned.size() - 1 : Turned.size() / 2;
 				for (int I = First; I <= Last; ++I)
 				{
-					Offsets[3][size_t(I)] = Foot.Heading[size_t((First + Last) / 2)] - Foot.Heading[size_t(I)];
+					Offsets[3][size_t(I)] = Turned[Middle] - Turned[size_t(I - First)];
 				}
 			}
 			// Where a point of the sole is when only the heading has changed.
@@ -232,6 +299,10 @@ namespace TatoolsCore
 			for (const FVec3& Offset : Held)
 			{
 				Mean = { Mean.X + Offset.X / double(Held.size()), Mean.Y + Offset.Y / double(Held.size()), Mean.Z + Offset.Z / double(Held.size()) };
+			}
+			if (bFromFirst || bFromLast)
+			{
+				Mean = bFromFirst ? Held.front() : Held.back();
 			}
 			for (int I = First; I <= Last; ++I)
 			{

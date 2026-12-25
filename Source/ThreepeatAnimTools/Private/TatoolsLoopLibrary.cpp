@@ -1329,6 +1329,23 @@ namespace TatoolsLoop
 			}
 		}
 
+		/** If the control has keys before, or after, the range. */
+		bool HasKeysOutside(const FTake& Take, bool bAfter) const
+		{
+			for (FMovieSceneFloatChannel* const* Group : { Channels.Location, Channels.Rotation })
+			{
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					const TArrayView<const FFrameNumber> Times = Group[Axis] ? Group[Axis]->GetTimes() : TArrayView<const FFrameNumber>();
+					if (Times.Num() > 0 && (bAfter ? Times.Last() > Take.Last : Times[0] < Take.First))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		bool CanTurn() const
 		{
 			return Channels.Rotation[0] && Channels.Rotation[1] && Channels.Rotation[2];
@@ -1413,6 +1430,32 @@ namespace TatoolsLoop
 			}
 		}
 		return Sole;
+	}
+
+	/** Where the hips are at every frame, which the body turns around. Empty when the character has no such bone. */
+	static std::vector<FVec3> GetHipsPath(const FTake& Take)
+	{
+		std::vector<FVec3> Path;
+		USkeletalMeshComponent* Mesh = Take.Rig.Mesh.Get();
+		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset)
+		{
+			return Path;
+		}
+		const FReferenceSkeleton& Bones = Asset->GetRefSkeleton();
+		for (int32 Bone = 0; Bone < Bones.GetRawBoneNum(); ++Bone)
+		{
+			if (IsHips(Bones.GetBoneName(Bone)))
+			{
+				const TArray<FTransform> World = UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTransforms(Take.Section->GetTypedOuter<ULevelSequence>(), Mesh, Take.Times, EMovieSceneTimeUnit::TickResolution, Bones.GetBoneName(Bone));
+				for (const FTransform& Transform : World)
+				{
+					Path.push_back({ Transform.GetLocation().X, Transform.GetLocation().Y, Transform.GetLocation().Z });
+				}
+				break;
+			}
+		}
+		return Path;
 	}
 
 	static FFootMotion GetFootMotion(const FTracked& Foot, const FSole& Sole)
@@ -1600,7 +1643,12 @@ namespace TatoolsLoop
 				WithoutBall.Add(FText::FromName(Foot.Name));
 			}
 		}
-		const std::vector<std::vector<FFootStep>> FootSteps = FindSteps(Motions, Take.FramesPerSecond, Fit.Options, Fit.Drift);
+		std::vector<FVec3> Body = Feet.Num() > 0 ? GetHipsPath(Take) : std::vector<FVec3>();
+		if (Body.size() != size_t(Take.Times.Num()))
+		{
+			Body = MiddleOf(Motions);
+		}
+		const std::vector<std::vector<FFootStep>> FootSteps = FindSteps(Motions, Body, Take.FramesPerSecond, Fit.Options, Fit.Drift);
 		int32 NumContacts = 0, NumTurned = 0;
 		for (int32 Index = 0; Index < Feet.Num(); ++Index)
 		{
@@ -1646,7 +1694,8 @@ namespace TatoolsLoop
 			if (!Steps.empty())
 			{
 				const bool bHoldTurn = Settings.bHoldFootTurn && Feet[Index].CanTurn();
-				const FFootOffsets Offsets = HoldSteps(Motions[size_t(Index)], Steps, Settings.BlendSeconds * Take.FramesPerSecond, bHoldTurn);
+				const FFootOffsets Offsets = HoldSteps(Motions[size_t(Index)], Steps, Settings.BlendSeconds * Take.FramesPerSecond, bHoldTurn,
+					Feet[Index].HasKeysOutside(Take, false), Feet[Index].HasKeysOutside(Take, true));
 				bool bUnused = false;
 				Feet[Index].AddWorldOffsets(Take, Offsets.Location, false, bUnused);
 				Feet[Index].AddWorldTurns(Take, Offsets.Heading);

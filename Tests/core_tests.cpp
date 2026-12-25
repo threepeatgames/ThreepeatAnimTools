@@ -489,8 +489,9 @@ static void TestMirror()
 }
 
 /** Swings a finished walk around the origin, feet and all. The feet have a ball 14 in front of the control and a heel 5 behind. */
-static std::vector<FFootMotion> TurnWalk(double DegreesPerSecond)
+static std::vector<FFootMotion> TurnWalk(double DegreesPerSecond, std::vector<FVec3>& OutBody)
 {
+	OutBody.clear();
 	std::vector<FFootMotion> Feet;
 	for (const std::vector<FVec3>& Path : MakeWalk(120.0, 120.0))
 	{
@@ -510,6 +511,14 @@ static std::vector<FFootMotion> TurnWalk(double DegreesPerSecond)
 		Foot.Heading = HeadingsOf(Foot.Heel, Foot.Ball);
 		Feet.push_back(Foot);
 	}
+	const double PerFrame = DegreesPerSecond * Pi / 180.0 / 30.0;
+	FVec3 Body = { 0.0, 0.0, 90.0 };
+	for (size_t I = 0; I < Feet[0].Control.size(); ++I)
+	{
+		OutBody.push_back(Body);
+		Body.X += 4.0 * std::cos(PerFrame * (double(I) + 0.5));
+		Body.Y += 4.0 * std::sin(PerFrame * (double(I) + 0.5));
+	}
 	return Feet;
 }
 
@@ -517,8 +526,9 @@ static void TestTurningSteps()
 {
 	for (const double Speed : { 0.0, 30.0, -60.0, 90.0, 120.0 })
 	{
-		const std::vector<FFootMotion> Feet = TurnWalk(Speed);
-		const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, 30.0, FContactOptions());
+		std::vector<FVec3> Body;
+		const std::vector<FFootMotion> Feet = TurnWalk(Speed, Body);
+		const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, Body, 30.0, FContactOptions());
 		for (size_t F = 0; F < Feet.size(); ++F)
 		{
 			const FFootMotion& Foot = Feet[F];
@@ -545,6 +555,10 @@ static void TestTurningSteps()
 				}
 			}
 			CHECK(NumHeld >= 40);
+			// With keys outside these frames, a step that is cut off stays where it is there.
+			const FFootOffsets Cut = HoldSteps(Foot, Steps[F], 4.5, true, true, true);
+			NEAR(Length(Cut.Location.front()) + std::fabs(Cut.Heading.front()), 0.0, Steps[F].front().Frames.First == 0 ? 1e-9 : 3.0);
+			NEAR(Length(Cut.Location.back()) + std::fabs(Cut.Heading.back()), 0.0, Steps[F].back().Frames.Last == 89 ? 1e-9 : 3.0);
 		}
 	}
 
@@ -565,7 +579,7 @@ static void TestTurningSteps()
 	{
 		Foot.Heading = HeadingsOf(Foot.Heel, Foot.Ball);
 	}
-	const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, 30.0, FContactOptions());
+	const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, MiddleOf(Feet), 30.0, FContactOptions());
 	CHECK(Steps[1].empty());
 	CHECK(Steps[0].size() == 1);
 	if (Steps[0].size() == 1)
@@ -578,7 +592,7 @@ static void TestTurningSteps()
 			NEAR(Length(Offsets.Location[I]), 0.0, 1e-6);
 		}
 	}
-	CHECK(FindSteps({}, 30.0, FContactOptions()).empty());
+	CHECK(FindSteps({}, {}, 30.0, FContactOptions()).empty());
 }
 
 int main()
