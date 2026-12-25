@@ -56,6 +56,13 @@ namespace TatoolsLoop
 	 */
 	void AddOffset(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, TFunctionRef<double(FFrameNumber)> Offset);
 
+	/**
+	 * Replaces every key between two times with one key per display frame, following the curve as it is now, then
+	 * leaves out the keys that are not needed to stay within Tolerance of it. A negative Tolerance keeps them all.
+	 * The engine's own key reduction compares with the first key of the whole channel when it is given a range.
+	 */
+	void RebuildKeys(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, double Tolerance);
+
 	/** The rig the tools act on: the selected one, or the only one in the sequence. */
 	bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage);
 

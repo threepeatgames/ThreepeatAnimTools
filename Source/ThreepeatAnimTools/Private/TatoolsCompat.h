@@ -20,3 +20,10 @@
  */
 #define TATOOLS_UE_AT_LEAST(Major, Minor) \
 	((ENGINE_MAJOR_VERSION > (Major)) || (ENGINE_MAJOR_VERSION == (Major) && ENGINE_MINOR_VERSION >= (Minor)))
+
+/** The type and role of a control. 5.9 moved these out of FRigControlElement::Settings. */
+#if TATOOLS_UE_AT_LEAST(5, 9)
+	#define TATOOLS_CONTROL_SETTINGS(Hierarchy, Element) ((Hierarchy).GetControlSettingsTopology(Element))
+#else
+	#define TATOOLS_CONTROL_SETTINGS(Hierarchy, Element) ((Element)->Settings)
+#endif

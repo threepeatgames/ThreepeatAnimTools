@@ -38,7 +38,9 @@ namespace TatoolsLoop
 				continue;
 			}
 			FControlChannels& Entry = Result.FindOrAdd(Control);
-			const int32 Axis = Parts.Num() < 3 ? INDEX_NONE : Parts[2] == TEXT("X") ? 0 : Parts[2] == TEXT("Y") ? 1 : Parts[2] == TEXT("Z") ? 2 : INDEX_NONE;
+			const int32 Axis = Parts.Num() < 3 ? INDEX_NONE : Parts[2] == TEXT("X") || Parts[2] == TEXT("Roll") ? 0
+				: Parts[2] == TEXT("Y") || Parts[2] == TEXT("Pitch") ? 1
+				: Parts[2] == TEXT("Z") || Parts[2] == TEXT("Yaw") ? 2 : INDEX_NONE; // Rotation-only controls use the names.
 			if (Axis != INDEX_NONE && Parts[1] == TEXT("Location"))
 			{
 				Entry.Location[Axis] = Channels[Index];
@@ -106,6 +108,73 @@ namespace TatoolsLoop
 			Channel->AddCubicKey(Key.Key, Key.Value);
 		}
 		Channel->AutoSetTangents();
+	}
+
+	void RebuildKeys(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, double Tolerance)
+	{
+		// Sample first: replacing keys changes what the channel evaluates to.
+		TArray<FFrameNumber> Times;
+		TArray<float> Values;
+		for (FFrameNumber Time = From; Time < To; Time += Step)
+		{
+			Times.Add(Time);
+		}
+		Times.Add(To);
+		for (const FFrameNumber Time : Times)
+		{
+			Values.Add(float(Sample(Channel, Time)));
+		}
+
+		TArray<FKeyHandle> OldKeys;
+		Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(From), TRangeBound<FFrameNumber>::Inclusive(To)), nullptr, &OldKeys);
+		Channel->DeleteKeys(OldKeys);
+
+		const int32 Last = Times.Num() - 1;
+		TArray<int32> Keyed;
+		for (int32 Index = 0; Index <= Last; ++Index)
+		{
+			if (Tolerance < 0.0 || Index == 0 || Index == Last)
+			{
+				Channel->AddCubicKey(Times[Index], Values[Index]);
+				Keyed.Add(Index);
+			}
+		}
+		Channel->AutoSetTangents();
+
+		// Add the worst frame of every stretch until the curve itself, tangents included, is close enough everywhere.
+		while (Tolerance >= 0.0)
+		{
+			TArray<int32> Missing;
+			for (int32 Stretch = 0; Stretch + 1 < Keyed.Num(); ++Stretch)
+			{
+				int32 Worst = INDEX_NONE;
+				double WorstError = Tolerance;
+				for (int32 Index = Keyed[Stretch] + 1; Index < Keyed[Stretch + 1]; ++Index)
+				{
+					const double Error = FMath::Abs(Sample(Channel, Times[Index]) - Values[Index]);
+					if (Error > WorstError)
+					{
+						WorstError = Error;
+						Worst = Index;
+					}
+				}
+				if (Worst != INDEX_NONE)
+				{
+					Missing.Add(Worst);
+				}
+			}
+			if (Missing.Num() == 0)
+			{
+				break;
+			}
+			for (const int32 Index : Missing)
+			{
+				Channel->AddCubicKey(Times[Index], Values[Index]);
+			}
+			Keyed.Append(Missing);
+			Keyed.Sort();
+			Channel->AutoSetTangents();
+		}
 	}
 
 	bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage)

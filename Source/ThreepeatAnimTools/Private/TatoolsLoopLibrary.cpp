@@ -13,6 +13,7 @@
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetToolsModule.h"
+#include "Channels/MovieSceneBoolChannel.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -21,6 +22,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "IPythonScriptPlugin.h"
 #include "ISequencer.h"
+#include "LevelSequence.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
@@ -30,6 +32,7 @@
 #include "Retargeter/IKRetargeter.h"
 #include "Rigs/RigHierarchy.h"
 #include "ScopedTransaction.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "UObject/Package.h"
 
@@ -729,6 +732,115 @@ namespace TatoolsLoop
 
 namespace TatoolsLoop
 {
+	/** Removes keys in a range that the bake did not write, so old keys do not stay behind between the new ones. */
+	static void RemoveOldKeys(FMovieSceneChannel* Channel, FFrameNumber First, FFrameNumber Last, FFrameNumber BakeStep)
+	{
+		TArray<FFrameNumber> Times;
+		TArray<FKeyHandle> Handles, Old;
+		Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(First), TRangeBound<FFrameNumber>::Inclusive(Last)), &Times, &Handles);
+		for (int32 Index = 0; Index < Times.Num(); ++Index)
+		{
+			if ((Times[Index] - First).Value % BakeStep.Value != 0)
+			{
+				Old.Add(Handles[Index]);
+			}
+		}
+		Channel->DeleteKeys(Old);
+	}
+
+	/** Switches need a key only where they change. */
+	template <typename ChannelType>
+	static void RemoveRepeats(ChannelType* Channel, FFrameNumber First, FFrameNumber Last)
+	{
+		auto Data = Channel->GetData();
+		for (int32 Index = Data.GetTimes().Num() - 1; Index > 0; --Index)
+		{
+			const FFrameNumber Time = Data.GetTimes()[Index];
+			if (Time > First && Time <= Last && Data.GetValues()[Index] == Data.GetValues()[Index - 1])
+			{
+				Data.RemoveKey(Index);
+			}
+		}
+	}
+
+	/**
+	 * Bakes a clip onto a section so that it starts at Start. Unreal's function counts from the start of the playback
+	 * range, ignores the time when the section has a fixed length, and reduces the keys of the whole section.
+	 * Only controls that are not masked change, and only between Start and End.
+	 */
+	static bool BakeClip(UMovieSceneControlRigParameterSection* Section, UAnimSequence* Clip, USkeletalMeshComponent* Mesh, FFrameNumber Start, FFrameNumber End, FFrameNumber Step, double Tolerance)
+	{
+		const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+		if (!MovieScene || !Clip->GetDataModel())
+		{
+			return false;
+		}
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FFrameNumber BakeStep = FMath::Max(TickResolution.AsFrameNumber(Clip->GetSamplingFrameRate().AsInterval()), FFrameNumber(1));
+		const FFrameNumber BakeEnd = Start + Frames(BakeStep, Clip->GetDataModel()->GetNumberOfKeys() - 1);
+		const FFrameNumber Last = FMath::Max(End, BakeEnd);
+
+		// Where each switch stood at the end, for the keys that follow the clip.
+		TMap<FName, bool> SwitchesAtEnd;
+		for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Section, TSet<FName>()))
+		{
+			bool bValue = false;
+			Pair.Value->Evaluate(FFrameTime(End), bValue);
+			SwitchesAtEnd.Add(Pair.Key, bValue);
+		}
+
+		const TRange<FFrameNumber> OldRange = Section->GetRange();
+		Section->SetRange(TRange<FFrameNumber>::All());
+		const bool bBaked = UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(Section, Clip, Mesh,
+			Start - MovieScene->GetPlaybackRange().GetLowerBoundValue(), false, FFrameNumber(0), FFrameNumber(0), EMovieSceneTimeUnit::TickResolution,
+			false, 0.f, EMovieSceneKeyInterpolation::SmartAuto, true);
+		Section->SetRange(TRange<FFrameNumber>::Hull(OldRange, TRange<FFrameNumber>::Inclusive(Start, End)));
+		if (!bBaked)
+		{
+			return false;
+		}
+
+		for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>()))
+		{
+			if (!Section->GetControlNameMask(Pair.Key))
+			{
+				continue;
+			}
+			TArray<FMovieSceneFloatChannel*> Channels = Pair.Value.Other;
+			Channels.Append(Pair.Value.Location, 3);
+			Channels.Append(Pair.Value.Rotation, 3);
+			for (FMovieSceneFloatChannel* Channel : Channels)
+			{
+				if (!IsAnimated(Channel))
+				{
+					continue;
+				}
+				RemoveOldKeys(Channel, Start, Last, BakeStep);
+				if (Last > End)
+				{
+					// The clip's last key can fall just past the last whole frame. Settle End first, then drop it.
+					const double AtEnd = Sample(Channel, End);
+					TArray<FKeyHandle> Past;
+					Channel->GetKeys(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Exclusive(End), TRangeBound<FFrameNumber>::Inclusive(Last)), nullptr, &Past);
+					Channel->DeleteKeys(Past);
+					SetKey(Channel, End, AtEnd);
+				}
+				RebuildKeys(Channel, Start, End, Step, Tolerance);
+			}
+		}
+		for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Section, TSet<FName>()))
+		{
+			if (!Section->GetControlNameMask(Pair.Key) || Pair.Value->GetNumKeys() == 0)
+			{
+				continue;
+			}
+			RemoveOldKeys(Pair.Value, Start, Last, BakeStep);
+			SetKey(Pair.Value, End, SwitchesAtEnd[Pair.Key]);
+			RemoveRepeats(Pair.Value, Start, Last);
+		}
+		return true;
+	}
+
 	static bool IsHips(const FName& Name)
 	{
 		return Name == TEXT("pelvis") || Name == TEXT("hips");
@@ -905,11 +1017,8 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Replaced by ...WithRange in newer engines; this one exists in all we support.
-	const bool bLoaded = UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSection(Section, Clip, MeshComponent, Start,
-		EMovieSceneTimeUnit::TickResolution, Settings.bReduceKeys, Settings.KeyTolerance, EMovieSceneKeyInterpolation::SmartAuto, true);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	if (!bLoaded)
+	UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+	if (!RigSection || !BakeClip(RigSection, Clip, MeshComponent, Start, End, Step, Settings.bReduceKeys ? Settings.KeyTolerance : -1.0))
 	{
 		OutMessage = LOCTEXT("MsgUnrealCouldNotBakeTheClip", "Unreal could not bake the clip onto this rig. The rig needs a Backwards Solve.").ToString();
 		return false;
@@ -971,6 +1080,12 @@ bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FSt
 	Section->SetFlags(RF_Transactional);
 	Section->Modify();
 
+	ULevelSequence* Sequence = Section->GetTypedOuter<ULevelSequence>();
+	TArray<FFrameNumber> Times;
+	for (int32 Index = 0; Index <= NumFrames; ++Index)
+	{
+		Times.Add(First + Frames(Step, Index));
+	}
 	int32 NumFeet = 0, NumContacts = 0;
 	for (TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Settings.FootControls)))
 	{
@@ -979,11 +1094,18 @@ bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FSt
 		{
 			continue;
 		}
+		// A foot is planted on the ground, not on the rig. After inserting a clip the root control carries the
+		// travel, so in the control's own space a planted foot slides backwards. Work in world space.
+		const TArray<FTransform> World = UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(Sequence, Rig.Rig.Get(), Pair.Key, Times, EMovieSceneTimeUnit::TickResolution);
+		if (World.Num() != Times.Num())
+		{
+			continue;
+		}
 		++NumFeet;
 		std::vector<FVec3> Path;
-		for (int32 Index = 0; Index <= NumFrames; ++Index)
+		for (const FTransform& Transform : World)
 		{
-			Path.push_back(Sample3(Foot.Location, First + Frames(Step, Index)));
+			Path.push_back({ Transform.GetLocation().X, Transform.GetLocation().Y, Transform.GetLocation().Z });
 		}
 		const std::vector<FContact> Contacts = FindContacts(Path, FramesPerSecond, Options);
 		if (Contacts.empty())
@@ -991,7 +1113,18 @@ bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FSt
 			continue;
 		}
 		NumContacts += int32(Contacts.size());
-		const std::vector<FVec3> Offsets = LockOffsets(Path, Contacts, Settings.BlendSeconds * FramesPerSecond);
+		std::vector<FVec3> Offsets = LockOffsets(Path, Contacts, Settings.BlendSeconds * FramesPerSecond);
+		for (int32 Index = 0; Index <= NumFrames; ++Index)
+		{
+			// The keys are in the space of whatever carries the control at that frame.
+			const FVec3 Location = Sample3(Foot.Location, Times[Index]);
+			const FVec3 Rotation = Sample3(Foot.Rotation, Times[Index]);
+			const FTransform Local(FRotator(Rotation.Y, Rotation.Z, Rotation.X), FVector(Location.X, Location.Y, Location.Z));
+			const FTransform Parent = Local.Inverse() * World[Index];
+			FVec3& Offset = Offsets[size_t(Index)];
+			const FVector InParent = Parent.InverseTransformVector(FVector(Offset.X, Offset.Y, Offset.Z));
+			Offset = { InParent.X, InParent.Y, InParent.Z };
+		}
 		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
 			AddOffset(Foot.Location[Axis], First, Last, Step, [&](FFrameNumber Time)
@@ -1008,23 +1141,17 @@ bool UTatoolsLoopLibrary::LockFeet(const FTatoolsFootLockSettings& Settings, FSt
 			: LOCTEXT("MsgNoPlantedFeetFoundInThis", "No planted feet found in this range. Raise Max Speed or Max Height, or keep the travel if this is an in-place loop.").ToString();
 		return false;
 	}
+	Section->MarkAsChanged(); // Reading the world positions made Sequencer cache the old keys.
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	OutMessage = FText::Format(LOCTEXT("MsgLockedStepsOnFeet", "Locked {0} steps on {1} feet."), FText::AsNumber(NumContacts), FText::AsNumber(NumFeet)).ToString();
-
-	// The feet are held in the space of their parent, so a parent that moves would still drag them.
-	for (const TPair<FName, FControlChannels>& Pair : GetControlChannels(Section, TSet<FName>(Settings.ParentControls)))
+	// The IK controls only move the leg while it is in IK.
+	for (const TPair<FName, FMovieSceneBoolChannel*>& Pair : GetBoolChannels(Section, TSet<FName>()))
 	{
-		if (!Settings.ParentControls.Contains(Pair.Key))
+		const FString Name = Pair.Key.ToString().ToLower();
+		bool bIK = true;
+		if (Name.StartsWith(TEXT("leg_")) && Name.Contains(TEXT("fk_ik")) && Pair.Value->Evaluate(FFrameTime(First), bIK) && !bIK)
 		{
-			continue;
-		}
-		for (int32 Axis = 0; Axis < 2; ++Axis)
-		{
-			if (FMath::Abs(Sample(Pair.Value.Location[Axis], Last) - Sample(Pair.Value.Location[Axis], First)) > 1.0)
-			{
-				OutMessage += FText::Format(LOCTEXT("MsgMovesInThisRangeAndMay", " {0} moves in this range and may still slide them."), FText::FromString(Pair.Key.ToString())).ToString();
-				break;
-			}
+			OutMessage += FText::Format(LOCTEXT("MsgLegIsInFK", " {0} is set to FK, so that leg will not follow until you switch it to IK."), FText::FromName(Pair.Key)).ToString();
 		}
 	}
 	return true;

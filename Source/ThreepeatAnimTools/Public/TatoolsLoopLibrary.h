@@ -120,10 +120,6 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 	/** The IK controls that place the feet. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
 	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl") };
-
-	/** Controls that carry the feet along. Tatools warns when one of them moves. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
-	TArray<FName> ParentControls = { TEXT("root_ctrl"), TEXT("global_ctrl") };
 };
 
 /** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */
@@ -143,7 +139,8 @@ struct THREEPEATANIMTOOLS_API FTatoolsBatchSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch", meta = (EditCondition = "bSmooth", ClampMin = "0.5", Units = "Hz"))
 	float SmoothCutoffHz = 8.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch")
+	/** Python drops the b of bLoop, which would give this the same name as the settings below. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch", meta = (ScriptName = "MakeLoop"))
 	bool bLoop = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Batch", meta = (EditCondition = "bLoop"))

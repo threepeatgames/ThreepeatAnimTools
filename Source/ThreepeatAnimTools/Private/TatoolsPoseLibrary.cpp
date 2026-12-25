@@ -156,7 +156,7 @@ namespace TatoolsPose
 	{
 		const FString Name = Control.ToString().ToLower();
 		const FString Side = Name.Contains(TEXT("_l_")) ? TEXT("_l") : Name.Contains(TEXT("_r_")) ? TEXT("_r") : TEXT("");
-		if (Side.IsEmpty() || !Name.Contains(TEXT("k_"))) // Only _ik_ and _fk_ controls belong to a limb.
+		if (Side.IsEmpty())
 		{
 			return FString();
 		}
@@ -167,7 +167,7 @@ namespace TatoolsPose
 				return TEXT("arm") + Side;
 			}
 		}
-		for (const TCHAR* Part : { TEXT("leg_"), TEXT("thigh_"), TEXT("calf_"), TEXT("foot_"), TEXT("ball_") })
+		for (const TCHAR* Part : { TEXT("leg_"), TEXT("thigh_"), TEXT("calf_"), TEXT("foot_"), TEXT("ball_"), TEXT("heel_"), TEXT("tip_") })
 		{
 			if (Name.StartsWith(Part))
 			{
@@ -175,6 +175,38 @@ namespace TatoolsPose
 			}
 		}
 		return FString();
+	}
+
+	/**
+	 * Moves the elbow or knee target onto the plane the limb bends in. Some rigs only get close in their Backwards
+	 * Solve (6 cm at the elbow on the UE5 Mannequin), which shows as a pop when switching to IK.
+	 */
+	static void AimPole(URigHierarchy& Hierarchy, const FString& Limb, const TArray<FName>& Controls)
+	{
+		const FString Side = Limb.Right(2);
+		const bool bArm = Limb.StartsWith(TEXT("arm"));
+		const FRigElementKey Upper(FName(*((bArm ? TEXT("upperarm") : TEXT("thigh")) + Side)), ERigElementType::Bone);
+		const FRigElementKey Middle(FName(*((bArm ? TEXT("lowerarm") : TEXT("calf")) + Side)), ERigElementType::Bone);
+		const FRigElementKey End(FName(*((bArm ? TEXT("hand") : TEXT("foot")) + Side)), ERigElementType::Bone);
+		const FName* Pole = Controls.FindByPredicate([&Limb](const FName& Name)
+		{
+			return GetLimb(Name) == Limb && Name.ToString().Contains(TEXT("_pv_"));
+		});
+		if (!Pole || !Hierarchy.Contains(Upper) || !Hierarchy.Contains(Middle) || !Hierarchy.Contains(End))
+		{
+			return;
+		}
+		const FVector A = Hierarchy.GetGlobalTransform(Upper).GetLocation();
+		const FVector B = Hierarchy.GetGlobalTransform(Middle).GetLocation();
+		const FVector C = Hierarchy.GetGlobalTransform(End).GetLocation();
+		const FVector Bend = B - FMath::ClosestPointOnInfiniteLine(A, C, B);
+		if (Bend.Size() < 0.01 * FVector::Distance(A, C))
+		{
+			return; // Straight: any target will do, so keep the rig's.
+		}
+		FTransform Target = Hierarchy.GetGlobalTransform(ControlKey(*Pole));
+		Target.SetLocation(B + Bend.GetSafeNormal() * FMath::Max(FVector::Distance(Target.GetLocation(), B), 10.0));
+		Hierarchy.SetGlobalTransform(ControlKey(*Pole), Target);
 	}
 
 	static FString GetFolder()
@@ -390,6 +422,12 @@ bool UTatoolsPoseLibrary::SwitchIKFK(FString& OutMessage)
 	URigHierarchy* Hierarchy = Rig->GetHierarchy();
 	const FRigPose Before = Hierarchy->GetPose();
 	Rig->Execute(FRigUnit_InverseExecution::EventName);
+	TArray<FName> ControlNames;
+	Controls.GetKeys(ControlNames);
+	for (const TPair<FString, FSwitch>& Pair : Switches)
+	{
+		AimPole(*Hierarchy, Pair.Key, ControlNames);
+	}
 	TMap<FName, FTransform> Solved;
 	for (const TPair<FName, FControlChannels>& Pair : Controls)
 	{

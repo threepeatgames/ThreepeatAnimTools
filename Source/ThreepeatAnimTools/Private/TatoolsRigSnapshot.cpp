@@ -2,6 +2,7 @@
 
 #include "TatoolsRigSnapshot.h"
 #include "Core/TatoolsLayout.h"
+#include "TatoolsCompat.h"
 #include "TatoolsSequencerUtils.h"
 
 #include "AssetCompilingManager.h"
@@ -290,11 +291,11 @@ namespace TatoolsPrivate
 		for (const FRigElementKey& Key : Hierarchy.GetAllKeys(false, ERigElementType::Control))
 		{
 			const FRigControlElement* Element = Hierarchy.Find<FRigControlElement>(Key);
-			if (!Element || Element->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
+			if (!Element || TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).AnimationType != ERigControlAnimationType::AnimationControl)
 			{
 				continue; // Channels and helper controls have no shape to click.
 			}
-			const ERigControlType Type = Element->Settings.ControlType;
+			const ERigControlType Type = TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).ControlType;
 			if (Type == ERigControlType::Bool || Type == ERigControlType::Integer || Type == ERigControlType::Float || Type == ERigControlType::ScaleFloat)
 			{
 				continue;

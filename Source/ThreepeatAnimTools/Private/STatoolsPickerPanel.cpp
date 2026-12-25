@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "STatoolsPickerPanel.h"
+#include "TatoolsCompat.h"
 #include "TatoolsLoopLibrary.h"
 
 #include "Animation/AnimSequence.h"
@@ -63,7 +64,7 @@ namespace TatoolsPanel
 	static ERigControlType GetControlType(const URigHierarchy& Hierarchy, const FRigElementKey& Key)
 	{
 		const FRigControlElement* Element = Hierarchy.Find<FRigControlElement>(Key);
-		return Element ? Element->Settings.ControlType : ERigControlType::Transform;
+		return Element ? TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).ControlType : ERigControlType::Transform;
 	}
 
 	/** Reads an on/off, whole number or number control. False for every other kind. */
@@ -859,10 +860,17 @@ void STatoolsPickerPanel::SelectControls(const TArray<FName>& Controls, ETatools
 
 void STatoolsPickerPanel::MirrorSelection()
 {
+	const UControlRig* Rig = CurrentRig.Rig.Get();
+	const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
 	TArray<FName> Mirrored;
 	for (const FName& Control : CurrentSelection)
 	{
-		Mirrored.Add(TatoolsPrivate::MirrorName(Control));
+		// Unreal selects a control's channels along with it, so they follow by themselves.
+		const FRigControlElement* Element = Hierarchy ? Hierarchy->Find<FRigControlElement>(FRigElementKey(Control, ERigElementType::Control)) : nullptr;
+		if (!Element || !Element->IsAnimationChannel())
+		{
+			Mirrored.Add(TatoolsPrivate::MirrorName(Control));
+		}
 	}
 	SelectControls(Mirrored, ETatoolsSelectMode::Replace);
 }

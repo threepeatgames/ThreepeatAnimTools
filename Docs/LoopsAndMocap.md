@@ -27,7 +27,7 @@ Meshcapade's capture is now Epic's *MetaHuman Animator Markerless Motion Capture
 4. To loop it first, use **Make looping copy of clip** with *Find Best Range* on. The copy is picked for you.
 5. Press **Insert at playhead**.
 
-The clip replaces the rig's keys for its length and blends with the keys before and after it.
+The clip replaces the rig's keys for its length and blends with the keys before and after it. Keys land on whole frames, also when the clip has another frame rate than the sequence.
 
 With *Start At Character* on, the clip starts where the character's hips are and faces the same way. Turn it off to play the clip where it was recorded. The height is kept either way.
 
@@ -38,7 +38,7 @@ Known limits:
 
 ## Clean up
 
-- **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still. It works on the IK foot controls, so the legs must be in IK. Run it before taking the travel out of a loop. If it finds too few steps, raise *Max Speed* or *Max Height*.
+- **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still in the scene, also when the root control carries the character forward. It works on the IK foot controls, so the legs must be in IK. Tatools tells you if one is not. Run it before taking the travel out of a loop. If it finds too few steps, raise *Max Speed* or *Max Height*.
 - **Smooth keys in Sequencer** removes shaking faster than the number you set. 8 Hz suits most takes. Lower values also soften fast moves. With controls selected, only those change.
 - **Make smooth copy of clip** does the same to a copy of the picked Anim Sequence, ending in `_Smooth`.
 
