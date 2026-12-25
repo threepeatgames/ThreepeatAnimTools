@@ -112,6 +112,7 @@ private:
 	TSharedPtr<FStructOnScope> FootData;
 	TSharedPtr<FStructOnScope> BatchData;
 	float SmoothCutoffHz = 8.f;
+	float ReduceTolerance = 0.1f;
 	/** Open while a slider is dragged, so one drag is one undo step. */
 	TUniquePtr<FScopedTransaction> SliderTransaction;
 };

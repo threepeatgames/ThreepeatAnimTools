@@ -18,7 +18,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
 - **Switch IK/FK** without changing the pose (#11).
-- **Clean up**: hold planted feet still, and remove shaking from keys or clips.
+- **Clean up**: hold planted feet still, also on retargeted clips where every step slides, remove shaking from keys or clips, and take out keys that are not needed.
 - **Process many clips**: retarget, smooth and loop the clips selected in the Content Browser.
 - Presets can have several pages, on/off switches and sliders.
 - Modular Control Rigs work in all the new tools.

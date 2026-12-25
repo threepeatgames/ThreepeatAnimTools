@@ -177,6 +177,51 @@ namespace TatoolsLoop
 		}
 	}
 
+	int32 CountKeys(const FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To)
+	{
+		int32 Count = 0;
+		for (const FFrameNumber Time : Channel->GetData().GetTimes())
+		{
+			Count += Time >= From && Time <= To ? 1 : 0;
+		}
+		return Count;
+	}
+
+	int32 ReduceKeys(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, double Tolerance)
+	{
+		// Between the first and the last key only, so that no keys are added where the curve just holds its value.
+		const TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
+		const TArrayView<const FMovieSceneFloatValue> Values = Channel->GetData().GetValues();
+		TOptional<FFrameNumber> First, Last;
+		for (int32 Index = 0; Index < Times.Num(); ++Index)
+		{
+			if (Times[Index] >= From && Times[Index] <= To)
+			{
+				if (Values[Index].InterpMode == RCIM_Constant)
+				{
+					return 0; // Stepped on purpose.
+				}
+				First = First.IsSet() ? First : Times[Index];
+				Last = Times[Index];
+			}
+		}
+		const int32 NumBefore = CountKeys(Channel, From, To);
+		if (NumBefore <= 2)
+		{
+			return 0;
+		}
+		// Try it on a copy, so a curve without keys to spare is not touched at all.
+		FMovieSceneFloatChannel Reduced = *Channel;
+		RebuildKeys(&Reduced, *First, *Last, Step, Tolerance);
+		const int32 NumRemoved = NumBefore - CountKeys(&Reduced, From, To);
+		if (NumRemoved > 0)
+		{
+			RebuildKeys(Channel, *First, *Last, Step, Tolerance);
+			return NumRemoved;
+		}
+		return 0;
+	}
+
 	bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage)
 	{
 		const TArray<TatoolsPrivate::FRigInfo> Rigs = TatoolsPrivate::GetRigs();

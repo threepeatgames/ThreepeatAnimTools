@@ -710,6 +710,31 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeCleanUpPanel()
 					})
 				]
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f)
+			[
+				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
+				+ SWrapBox::Slot().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("ReduceWithin", "Remove spare keys, staying within"))
+				]
+				+ SWrapBox::Slot()
+				[
+					SNew(SSpinBox<float>)
+					.MinValue(0.001f).MaxValue(10.f).MinSliderValue(0.01f).MaxSliderValue(2.f).SliderExponent(2.f).MinDesiredWidth(60.f)
+					.ToolTipText(LOCTEXT("ReduceWithinTip", "How far a curve may move from where it is now: centimeters for locations, degrees for rotations, and a hundredth of it for scales and sliders. Higher removes more keys."))
+					.Value_Lambda([this]() { return ReduceTolerance; })
+					.OnValueChanged_Lambda([this](float Value) { ReduceTolerance = Value; })
+				]
+				+ SWrapBox::Slot()
+				[
+					MakeButton(LOCTEXT("ReduceKeys", "Reduce keys"), LOCTEXT("ReduceKeysTip", "Over the selection range (I and O in Sequencer) or the playback range. With controls selected, only those change."), [this]()
+					{
+						FString Message;
+						const bool bOk = UTatoolsLoopLibrary::ReduceSequencerKeys(ReduceTolerance, Message);
+						Notify(Message, bOk);
+					})
+				]
+			]
 		];
 }
 

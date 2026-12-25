@@ -63,6 +63,12 @@ namespace TatoolsLoop
 	 */
 	void RebuildKeys(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, double Tolerance);
 
+	/** How many keys a channel has between two times, both included. */
+	int32 CountKeys(const FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To);
+
+	/** Like RebuildKeys, but keeps the curve exactly as it was when that would not save any keys. Returns how many went. */
+	int32 ReduceKeys(FMovieSceneFloatChannel* Channel, FFrameNumber From, FFrameNumber To, FFrameNumber Step, double Tolerance);
+
 	/** The rig the tools act on: the selected one, or the only one in the sequence. */
 	bool FindRig(TatoolsPrivate::FRigInfo& OutRig, UMovieSceneSection*& OutSection, FString& OutMessage);
 

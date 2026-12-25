@@ -111,8 +111,167 @@ namespace TatoolsCore
 		int Last = 0;
 	};
 
-	/** Finds when a foot is planted. Z is up. */
-	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options)
+	/** Velocity at a frame, measured over Reach frames to each side. Units per second. */
+	inline FVec3 VelocityAt(const std::vector<FVec3>& P, int Index, double FramesPerSecond, int Reach = 1)
+	{
+		const int From = std::max(0, Index - Reach), To = std::min(int(P.size()) - 1, Index + Reach);
+		if (To <= From)
+		{
+			return FVec3();
+		}
+		const FVec3& A = P[size_t(From)];
+		const FVec3& B = P[size_t(To)];
+		const double Scale = FramesPerSecond / double(To - From);
+		return { (B.X - A.X) * Scale, (B.Y - A.Y) * Scale, (B.Z - A.Z) * Scale };
+	}
+
+	inline double Length(const FVec3& V)
+	{
+		return std::sqrt(V.X * V.X + V.Y * V.Y + V.Z * V.Z);
+	}
+
+	inline double GetLowest(const std::vector<FVec3>& P)
+	{
+		double Lowest = P.empty() ? 0.0 : P[0].Z;
+		for (const FVec3& Point : P)
+		{
+			Lowest = std::min(Lowest, Point.Z);
+		}
+		return Lowest;
+	}
+
+	/** True when a foot moves like a planted one: with Drift, give or take the limits. */
+	inline bool IsPlanted(const FVec3& Velocity, const FVec3& Drift, double Height, const FContactOptions& Options)
+	{
+		const FVec3 Rest = { Velocity.X - Drift.X, Velocity.Y - Drift.Y, Velocity.Z - Drift.Z };
+		return Length(Rest) <= Options.MaxSpeed + 0.5 * Length(Drift) && Height <= Options.MaxHeight;
+	}
+
+	struct FContactFit
+	{
+		FContactOptions Options;
+		/** The part of the character's travel that planted feet slide along with. 0 when the steps are clean. */
+		double Slide = 0.0;
+		/** How a planted foot moves at each frame. Empty when the steps are clean. */
+		std::vector<FVec3> Drift;
+	};
+
+	/**
+	 * Works out from the clip how planted feet move. A retargeted character often travels further, or less far, than
+	 * its legs step. Then every planted foot slides by the same share of the travel, and no speed limit fits both slow
+	 * and fast clips. Takes all feet together, all with the same number of frames. Clean clips keep Defaults.
+	 */
+	inline FContactFit FitContacts(const std::vector<std::vector<FVec3>>& Feet, double FramesPerSecond, const FContactOptions& Defaults)
+	{
+		FContactFit Result;
+		Result.Options = Defaults;
+		const int Count = Feet.empty() ? 0 : int(Feet[0].size());
+		double Highest = 0.0;
+		for (const std::vector<FVec3>& Foot : Feet)
+		{
+			if (int(Foot.size()) != Count)
+			{
+				return Result;
+			}
+			for (const FVec3& Point : Foot)
+			{
+				Highest = std::max(Highest, Point.Z - GetLowest(Foot));
+			}
+		}
+
+		// The feet swing in turn, so the point between them travels with the body.
+		std::vector<FVec3> Middle(static_cast<size_t>(Count)), Travel(static_cast<size_t>(Count));
+		for (const std::vector<FVec3>& Foot : Feet)
+		{
+			for (int I = 0; I < Count; ++I)
+			{
+				Middle[size_t(I)].X += Foot[size_t(I)].X / double(Feet.size());
+				Middle[size_t(I)].Y += Foot[size_t(I)].Y / double(Feet.size());
+			}
+		}
+		for (int I = 0; I < Count; ++I)
+		{
+			Travel[size_t(I)] = VelocityAt(Middle, I, FramesPerSecond, std::max(1, int(0.5 * FramesPerSecond)));
+		}
+
+		// Lowered feet spend most of their time planted, so the share of the travel that most of them move with is the slide.
+		FContactOptions Near = Defaults;
+		Near.MaxHeight = std::max(Defaults.MaxHeight, 0.4 * Highest);
+		auto CountPlanted = [&](double Slide)
+		{
+			int Planted = 0;
+			for (const std::vector<FVec3>& Foot : Feet)
+			{
+				const double Lowest = GetLowest(Foot);
+				for (int I = 0; I < Count; ++I)
+				{
+					const FVec3& T = Travel[size_t(I)];
+					const FVec3 V = VelocityAt(Foot, I, FramesPerSecond);
+					const FVec3 Rest = { V.X - Slide * T.X, V.Y - Slide * T.Y, V.Z };
+					// Standing still says nothing about the slide.
+					Planted += Length(T) > 50.0 && Length(Rest) < std::max(Defaults.MaxSpeed, 0.15 * Length(T)) && Foot[size_t(I)].Z - Lowest <= Near.MaxHeight;
+				}
+			}
+			return Planted;
+		};
+		int Best = std::max(CountPlanted(0.0), Defaults.MinFrames);
+		std::vector<double> Ties;
+		for (int Percent = 5; Percent <= 100; Percent += 5)
+		{
+			for (const double Slide : { 0.01 * Percent, -0.01 * Percent })
+			{
+				if (Slide > 0.7)
+				{
+					continue; // By then it is the swinging foot that keeps up with the body.
+				}
+				const int Planted = CountPlanted(Slide);
+				if (Planted > Best)
+				{
+					Best = Planted;
+					Ties.clear();
+				}
+				if (Planted == Best && (Ties.empty() ? Planted > CountPlanted(0.0) : Ties.back() * Slide > 0.0))
+				{
+					Ties.push_back(Slide);
+				}
+			}
+		}
+		// Steady steps fit a few values equally well. The middle one is the best guess.
+		Result.Slide = Ties.empty() ? 0.0 : Ties[Ties.size() / 2];
+		// Feet roll a little even in a clean clip, and the plain limits are made for that.
+		if (std::fabs(Result.Slide) < 0.225)
+		{
+			Result.Slide = 0.0;
+			return Result;
+		}
+
+		std::vector<double> Heights;
+		for (int I = 0; I < Count; ++I)
+		{
+			Result.Drift.push_back({ Result.Slide * Travel[size_t(I)].X, Result.Slide * Travel[size_t(I)].Y, 0.0 });
+		}
+		for (const std::vector<FVec3>& Foot : Feet)
+		{
+			const double Lowest = GetLowest(Foot);
+			for (int I = 0; I < Count; ++I)
+			{
+				if (IsPlanted(VelocityAt(Foot, I, FramesPerSecond), Result.Drift[size_t(I)], Foot[size_t(I)].Z - Lowest, Near))
+				{
+					Heights.push_back(Foot[size_t(I)].Z - Lowest);
+				}
+			}
+		}
+		// These clips often lose some height too, so planted feet float a little.
+		std::sort(Heights.begin(), Heights.end());
+		if (!Heights.empty())
+		{
+			Result.Options.MaxHeight = std::max(Defaults.MaxHeight, Heights[size_t(0.95 * double(Heights.size() - 1))]);
+		}
+		return Result;
+	}
+
+	/** Finds when a foot is planted. Z is up. Drift is how a planted foot moves at each frame, empty for not at all. */
+	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
 	{
 		std::vector<FContact> Result;
 		const int Count = int(P.size());
@@ -120,19 +279,10 @@ namespace TatoolsCore
 		{
 			return Result;
 		}
-		double Lowest = P[0].Z;
-		for (const FVec3& Point : P)
-		{
-			Lowest = std::min(Lowest, Point.Z);
-		}
+		const double Lowest = GetLowest(P);
 		for (int I = 0; I < Count; ++I)
 		{
-			const FVec3& A = P[size_t(std::max(0, I - 1))];
-			const FVec3& B = P[size_t(std::min(Count - 1, I + 1))];
-			const double Frames = double(std::min(Count - 1, I + 1) - std::max(0, I - 1));
-			const double DX = B.X - A.X, DY = B.Y - A.Y, DZ = B.Z - A.Z;
-			const double Speed = std::sqrt(DX * DX + DY * DY + DZ * DZ) / Frames * FramesPerSecond;
-			if (Speed > Options.MaxSpeed || P[size_t(I)].Z - Lowest > Options.MaxHeight)
+			if (!IsPlanted(VelocityAt(P, I, FramesPerSecond), Drift.empty() ? FVec3() : Drift[size_t(I)], P[size_t(I)].Z - Lowest, Options))
 			{
 				continue;
 			}

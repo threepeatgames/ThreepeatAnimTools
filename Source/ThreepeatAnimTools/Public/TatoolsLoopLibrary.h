@@ -106,12 +106,19 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 {
 	GENERATED_BODY()
 
+	/**
+	 * Work out how planted feet move from the clip itself. Retargeted characters often travel further than their legs
+	 * step, so that every planted foot slides. Turn it off to set the limits by hand.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
+	bool bFindLimits = true;
+
 	/** A planted foot moves slower than this. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.1", Units = "CentimetersPerSecond"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "!bFindLimits", ClampMin = "0.1", Units = "CentimetersPerSecond"))
 	float MaxSpeed = 20.f;
 
 	/** A planted foot is no higher than this above the lowest point it reaches in the range. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (ClampMin = "0.0", Units = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "!bFindLimits", ClampMin = "0.0", Units = "cm"))
 	float MaxHeight = 5.f;
 
 	/** How long the foot takes to ease into and out of each hold. */
@@ -180,6 +187,14 @@ public:
 	/** Takes fast shaking out of the rig's keys over the same range. With controls selected, only those change. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
 	static bool SmoothSequencerKeys(float CutoffHz, FString& OutMessage);
+
+	/**
+	 * Takes out keys that are not needed to keep each curve within Tolerance of where it is now, over the Sequencer
+	 * selection range or the playback range. With controls selected, only those change. Tolerance is centimeters for
+	 * locations and degrees for rotations. Scales and number controls use a hundredth of it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")
+	static bool ReduceSequencerKeys(float Tolerance, FString& OutMessage);
 
 	/** Makes a copy of an Anim Sequence without the shaking. The original is not changed. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")

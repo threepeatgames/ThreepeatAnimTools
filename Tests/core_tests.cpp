@@ -253,6 +253,63 @@ static void TestFootLock()
 	CHECK(FindContacts({}, 30.0, FContactOptions()).empty());
 }
 
+/** Two feet that take turns: half of each cycle planted, half swinging. The body travels at Speed, the legs step at StepSpeed. */
+static std::vector<std::vector<FVec3>> MakeWalk(double Speed, double StepSpeed)
+{
+	std::vector<std::vector<FVec3>> Feet(2);
+	const int Half = 15;
+	for (int F = 0; F < 2; ++F)
+	{
+		for (int I = 0; I < 90; ++I)
+		{
+			const int Phase = (I + F * Half) % (2 * Half);
+			const double Reach = StepSpeed * Half / 30.0; // How far the body moves over a planted foot.
+			const double T = (Phase - Half) / double(Half);
+			const double InBody = Phase < Half ? Reach * (0.5 - Phase / double(Half)) : Reach * (-0.5 + T * T * (3.0 - 2.0 * T));
+			Feet[size_t(F)].push_back({ Speed * I / 30.0 + InBody, F * 20.0, Phase < Half ? 0.3 * (I % 2) : 15.0 * std::sin(Pi * T) });
+		}
+	}
+	return Feet;
+}
+
+static void TestFitContacts()
+{
+	// Legs that match the travel: nothing changes. Travel at twice or half the speed of the legs: every step is found.
+	for (const double StepSpeed : { 300.0, 150.0, 600.0 })
+	{
+		const std::vector<std::vector<FVec3>> Feet = MakeWalk(300.0, StepSpeed);
+		const FContactFit Fit = FitContacts(Feet, 30.0, FContactOptions());
+		NEAR(Fit.Slide, 1.0 - StepSpeed / 300.0, 0.08);
+		CHECK(Fit.Drift.empty() == (StepSpeed == 300.0));
+		for (int F = 0; F < 2; ++F)
+		{
+			const std::vector<FVec3>& P = Feet[size_t(F)];
+			const std::vector<FContact> C = FindContacts(P, 30.0, Fit.Options, Fit.Drift);
+			CHECK(C.size() >= 3);
+			CHECK(StepSpeed == 300.0 || FindContacts(P, 30.0, FContactOptions()).empty());
+			const std::vector<FVec3> O = LockOffsets(P, C, 4.5);
+			for (const FContact& Contact : C)
+			{
+				CHECK(Contact.Last - Contact.First >= 9 || Contact.First == 0 || Contact.Last == 89);
+				for (int I = Contact.First; I <= Contact.Last; ++I)
+				{
+					CHECK((I + F * 15) % 30 <= 16 || (I + F * 15) % 30 >= 29); // only planted frames, give or take one
+					NEAR(P[size_t(I)].X + O[size_t(I)].X, P[size_t(Contact.First)].X + O[size_t(Contact.First)].X, 1e-9);
+				}
+			}
+		}
+	}
+	// A walk on the spot has no planted feet, and standing still has no slide.
+	const std::vector<std::vector<FVec3>> InPlace = MakeWalk(0.0, 300.0);
+	const FContactFit Fit = FitContacts(InPlace, 30.0, FContactOptions());
+	CHECK(Fit.Drift.empty() && FindContacts(InPlace[0], 30.0, Fit.Options, Fit.Drift).empty());
+	const std::vector<std::vector<FVec3>> Still(2, std::vector<FVec3>(40, FVec3{ 5.0, 0.0, 2.0 }));
+	CHECK(FitContacts(Still, 30.0, FContactOptions()).Drift.empty());
+	CHECK(FindContacts(Still[0], 30.0, FContactOptions()).size() == 1);
+	CHECK(FitContacts({}, 30.0, FContactOptions()).Drift.empty());
+	CHECK(FitContacts({ Still[0], {} }, 30.0, FContactOptions()).Drift.empty());
+}
+
 static void TestLineUp()
 {
 	const FQuat4 Lean = FromRotationVector({ 0.3, 0.1, 0.0 });
@@ -327,6 +384,7 @@ int main()
 	TestLayout();
 	TestSmooth();
 	TestFootLock();
+	TestFitContacts();
 	TestLineUp();
 	TestMirror();
 	if (Failures) std::printf("%d checks failed\n", Failures); else std::printf("all core tests passed\n");

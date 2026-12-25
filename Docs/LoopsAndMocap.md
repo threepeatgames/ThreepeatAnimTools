@@ -38,9 +38,12 @@ Known limits:
 
 ## Clean up
 
-- **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still in the scene, also when the root control carries the character forward. It works on the IK foot controls, so the legs must be in IK. Tatools tells you if one is not. Run it before taking the travel out of a loop. If it finds too few steps, raise *Max Speed* or *Max Height*.
+- **Lock planted feet** finds when each foot is on the ground in the range (I and O in Sequencer) and holds it still in the scene, also when the root control carries the character forward. It works on the IK foot controls, so the legs must be in IK. Tatools tells you if one is not. Run it before taking the travel out of a loop.
+  - With *Find Limits* on, Tatools works out from the clip how planted feet move. Retargeted characters often travel further than their legs step, so that every planted foot slides. Tatools then tells you how much. On such clips the held feet can stretch the legs, so check the knees.
+  - Turn *Find Limits* off to set *Max Speed* and *Max Height* yourself, for example if it finds too few steps.
 - **Smooth keys in Sequencer** removes shaking faster than the number you set. 8 Hz suits most takes. Lower values also soften fast moves. With controls selected, only those change.
 - **Make smooth copy of clip** does the same to a copy of the picked Anim Sequence, ending in `_Smooth`.
+- **Reduce keys** takes out keys that are not needed, over the same range. The number is how far a curve may move from where it is now: centimeters for locations, degrees for rotations, and a hundredth of it for scales and sliders. Try 0.1 first. With controls selected, only those change.
 
 ## Many clips at once
 
