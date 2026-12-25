@@ -1,0 +1,84 @@
+# Compiles and packages Tatools for every engine in Scripts/engines.json.
+#
+# Needs a self-hosted Windows runner with the labels "self-hosted, Windows, unreal" and every
+# listed engine installed (see Docs/Releasing.md). GitHub's own runners cannot run Unreal.
+#
+# Runs on pushes to main, on pull requests from branches of this repo (never from forks: fork
+# PRs would run untrusted code on the build PC), by hand, and is called by release.yml.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: ['Source/**', 'Content/**', 'Config/**', '*.uplugin', 'Scripts/**', '.github/workflows/build.yml']
+  pull_request:
+    paths: ['Source/**', 'Content/**', 'Config/**', '*.uplugin', 'Scripts/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      engines:
+        description: 'Engines to build, as JSON (blank = Scripts/engines.json), e.g. ["5.8"]'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+        default: ''
+      retention-days:
+        type: number
+        required: false
+        default: 7
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engines:
+    # Same-repo PRs only; see note at top.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        env:
+          OVERRIDE: ${{ github.event.inputs.engines }}
+        run: |
+          if [ -n "$OVERRIDE" ]; then list="$OVERRIDE"; else list="$(python3 Scripts/repo_tools.py engines)"; fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "Engines: $list"
+
+  package:
+    needs: engines
+    runs-on: [self-hosted, Windows, unreal]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJSON(needs.engines.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Build and package for UE ${{ matrix.engine }}
+        shell: powershell
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $params = @{ EngineVersion = '${{ matrix.engine }}' }
+          if ($env:VERSION) { $params.Version = $env:VERSION }
+          .\Scripts\Package.ps1 @params
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tatools-ue${{ matrix.engine }}
+          path: Build/*.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 7 }}

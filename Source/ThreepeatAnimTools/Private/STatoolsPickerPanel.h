@@ -1,0 +1,118 @@
+// Copyright Threepeat LLC, 2024. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "STatoolsPickerCanvas.h"
+#include "ScopedTransaction.h"
+#include "TatoolsPickerPreset.h"
+#include "TatoolsPoseLibrary.h"
+#include "TatoolsPresetSubsystem.h"
+#include "TatoolsRigSnapshot.h"
+#include "TatoolsSequencerUtils.h"
+#include "UObject/StructOnScope.h"
+#include "Widgets/SCompoundWidget.h"
+
+class IStructureDetailsView;
+class SWrapBox;
+struct FPropertyChangedEvent;
+
+/** The Tatools Preset Picker window. */
+class STatoolsPickerPanel : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(STatoolsPickerPanel) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual ~STatoolsPickerPanel() override;
+
+private:
+	// Layout
+	TSharedRef<SWidget> MakeToolbar();
+	TSharedRef<SWidget> MakePresetMenu();
+	TSharedRef<SWidget> MakeFileMenu();
+	TSharedRef<SWidget> MakeBackgroundMenu();
+	TSharedRef<SWidget> MakeEditPanel();
+	TSharedRef<SWidget> MakeLoopPanel();
+	TSharedRef<SWidget> MakeInsertPanel();
+	TSharedRef<SWidget> MakePosePanel();
+	TSharedRef<SWidget> MakeCleanUpPanel();
+	TSharedRef<SWidget> MakeBatchPanel();
+	TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
+	TSharedRef<IStructureDetailsView> MakeDetails(const TSharedRef<FStructOnScope>& Data);
+	void RebuildSelectionSets();
+	void RebuildPages();
+	void RebuildPoses();
+
+	// Rig
+	EActiveTimerReturnType UpdateRig(double, float);
+	void SelectControls(const TArray<FName>& Controls, ETatoolsSelectMode Mode);
+	void MirrorSelection();
+	void SetControlValues(const TArray<FName>& Controls, float Value, bool bFinished);
+	void MirrorPose();
+	void SavePose();
+	void ProcessClips();
+	FText GetStatusText() const;
+
+	// Preset
+	void ReloadFromSubsystem();
+	void PushUndo();
+	void Undo();
+	void SaveWorking();
+	void EditPreset(TFunctionRef<bool(FTatoolsPickerPreset&, FString&)> Edit);
+	void NewPreset();
+	void DuplicatePreset();
+	void DeletePreset();
+	void ImportFile();
+	void ExportFile();
+	void ImportTable();
+	void ExportTable();
+	void TakeSnapshot(bool bPlaceButtons);
+	void AddButton();
+	void OnPickedButtonsChanged();
+	void OnButtonDetailsChanged(const FPropertyChangedEvent& Event);
+	void OnPresetDetailsChanged(const FPropertyChangedEvent& Event);
+
+	static void Notify(const FString& Message, bool bSuccess);
+
+	TWeakObjectPtr<UTatoolsPresetSubsystem> Subsystem;
+	TSharedPtr<FTatoolsPickerPreset> Working;
+	TArray<FTatoolsPickerPreset> UndoStack;
+	bool bEditMode = false;
+	bool bSaving = false;
+
+	TatoolsPrivate::FRigInfo CurrentRig;
+	bool bHadRig = false;
+	TArray<FName> CurrentSelection;
+	TatoolsPrivate::FSnapshotOptions SnapshotOptions;
+
+	TSharedPtr<STatoolsPickerCanvas> Canvas;
+	TSharedPtr<SWrapBox> SelectionSetBox;
+	TSharedPtr<IStructureDetailsView> ButtonDetails;
+	TSharedPtr<IStructureDetailsView> PresetDetails;
+	TSharedPtr<FStructOnScope> ButtonData;
+	TSharedPtr<FStructOnScope> PresetData;
+	TSharedPtr<FStructOnScope> LoopData;
+	TSharedPtr<FStructOnScope> InsertData;
+	FSoftObjectPath ClipPath;
+
+	/** A saved pose with the picture for its tile. The brush needs a fixed address while Slate draws it. */
+	struct FPoseTile
+	{
+		FTatoolsPose Pose;
+		TStrongObjectPtr<UTexture2D> Texture;
+		FSlateBrush Brush;
+	};
+	TArray<TSharedRef<FPoseTile>> PoseTiles;
+	TSharedPtr<SWrapBox> PoseBox;
+	TSharedPtr<SWrapBox> PageBox;
+	FTatoolsPose CopiedPose;
+	FString PoseName;
+	TSharedPtr<FStructOnScope> FootData;
+	TSharedPtr<FStructOnScope> BatchData;
+	float SmoothCutoffHz = 8.f;
+	float ReduceTolerance = 0.1f;
+	/** Open while a slider is dragged, so one drag is one undo step. */
+	TUniquePtr<FScopedTransaction> SliderTransaction;
+};

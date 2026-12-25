@@ -4,17 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "LevelSequence.h"
-#include "LevelSequenceEditorToolkit.h"
-//#include "ISequencer.h"
 #include "UObject/ObjectMacros.h"
-#include "MovieSceneBindingProxy.h"
 
 #include "ThreepeatAnimToolsBPLibrary.generated.h"
 
 
-class ULevelSequence;
-class FAssetEditorManager;
 
 /* 
 *	Function library class.
@@ -34,7 +28,7 @@ class FAssetEditorManager;
 *	https://wiki.unrealengine.com/Custom_Blueprint_Node_Creation
 */
 UCLASS()
-class UThreepeatAnimToolsBPLibrary : public UBlueprintFunctionLibrary
+class THREEPEATANIMTOOLS_API UThreepeatAnimToolsBPLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
@@ -59,6 +53,7 @@ class UThreepeatAnimToolsBPLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Execute Shift Keys to Playhead Filter", Keywords = "ThreepeatAnimTools shift key keys filter"), Category = "ThreepeatAnimTools")
 	static float ThreepeatExecuteShiftKeysFilter(bool bAlignFirst = false);
 
+	/** Selects the first (bScrollToTop) or last root track in every open Level Sequence editor, which scrolls the track list to it. */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Scroll Sequencer View", Keywords = "ThreepeatAnimTools scroll sequencer top bottom"), Category = "ThreepeatAnimTools")
 	static void ThreepeatScrollSequencerToTopOrBottom(bool bScrollToTop = true);
 

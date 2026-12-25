@@ -1,0 +1,61 @@
+# Push a tag like v2.1.0 to build every engine in Scripts/engines.json and publish a GitHub
+# Release with a Win64 zip and a Fab source zip per engine. See Docs/Releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match the .uplugin version and have a CHANGELOG entry
+        run: python3 Scripts/repo_tools.py check --tag "${GITHUB_REF_NAME}"
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: verify
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+      retention-days: 30
+
+  publish:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          python3 Scripts/repo_tools.py notes "$VERSION" > notes.md
+          engines="$(python3 Scripts/repo_tools.py engines | tr -d '[]"' | sed 's/,/, /g')"
+          {
+            echo
+            echo "### Downloads"
+            echo "- **ThreepeatAnimTools-$VERSION-UE5.x-Win64.zip**: ready to use. Unzip into your project's \`Plugins\` folder."
+            echo "- **...-Fab.zip**: source-only package for Fab submission."
+            echo
+            echo "Built for UE $engines."
+          } >> notes.md
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --title "Tatools $VERSION" \
+            --notes-file notes.md \
+            --verify-tag

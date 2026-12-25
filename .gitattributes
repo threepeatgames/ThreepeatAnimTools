@@ -1,0 +1,8 @@
+# Normalise line endings for text files
+* text=auto
+
+# Unreal assets and images are binary: never diff or merge them
+*.uasset  binary
+*.umap    binary
+*.png     binary
+*.jpg     binary

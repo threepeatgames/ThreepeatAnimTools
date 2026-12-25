@@ -25,37 +25,39 @@ struct FKeyHandleSet;
  * 
  */
 UCLASS(DisplayName="Threepeat - Make Hold")
-class /*GAMEANIMSAMP_MOMATCH_API*/ UCurveEditorMakeHoldFilter : public UCurveEditorFilterBase
+class THREEPEATANIMTOOLS_API UCurveEditorMakeHoldFilter : public UCurveEditorFilterBase
 {
 	GENERATED_BODY()
 
 public:
 
-	UCurveEditorMakeHoldFilter()
-	{
-		bHoldOnLast = false;
-		bOvershoot = false;
-		bOvershootSprintConstant = 100.0f;
-		bOvershootDamping = 1.0f;
-		bOvershootPrerollHistorySeconds = 0.1;
-	}
+	UCurveEditorMakeHoldFilter() = default;
 
-	/** If true, use the last key as the old value (defaults to using first key value)*/
+	/** If true, use the last key as the held value (defaults to using the first key's value). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	bool bHoldOnLast;
+	bool bHoldOnLast = false;
 
+	/**
+	 * Experimental. If true, the hold starts with the velocity the curve had going into it and
+	 * springs past the held value before settling, instead of stopping dead. Bakes one key per frame.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bOvershoot = false;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot"))
-	float bOvershootSprintConstant = 100.0f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot"))
-	float bOvershootDamping = 5.0f;
 
-	/** how many selected keys before the hold should start (must be > 1 for overshoot to work)*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot"))
-	float bOvershootPrerollHistorySeconds = 0.1;
+	/** Spring stiffness for the overshoot. Higher values settle faster and bounce more often. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot", ClampMin = "0.0"))
+	float OvershootSpringConstant = 100.0f;
+
+	/** Spring damping for the overshoot. Higher values give less bounce. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot", ClampMin = "0.0"))
+	float OvershootDamping = 5.0f;
+
+	/** How far before the first selected key (in seconds) to sample the curve to work out the incoming velocity. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOvershoot", ClampMin = "0.001"))
+	float OvershootPrerollHistorySeconds = 0.1f;
+
+protected:
 
 	virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
+	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 };
