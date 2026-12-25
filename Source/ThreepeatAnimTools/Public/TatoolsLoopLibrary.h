@@ -83,7 +83,7 @@ struct THREEPEATANIMTOOLS_API FTatoolsInsertSettings
 
 	/**
 	 * Start the clip where the character is, facing the same way. Off: play it where it was recorded.
-	 * A clip recorded with Tatools Studio knows its place in the level, and goes back there. The height is always kept.
+	 * The clip's height is always kept.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Insert")
 	bool bStartAtCharacter = true;
