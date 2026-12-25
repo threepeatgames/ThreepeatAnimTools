@@ -99,8 +99,8 @@ $built = Join-Path $work "Built\$PluginName"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-$excludeDirs  = @('.git', '.github', '.vs', '.vscode', '.idea', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'Build', 'Scripts', 'Docs')
-$excludeFiles = @('*.zip', '*.pdb', '.gitignore', '.gitattributes', 'tatools_fullview.jpg')
+$excludeDirs  = @('.git', '.github', '.vs', '.vscode', '.idea', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'Build', 'Scripts', 'Docs', 'Tests')
+$excludeFiles = @('*.zip', '*.pdb', '.git', '.gitignore', '.gitattributes', 'tatools_fullview.jpg')
 robocopy $RepoRoot $stage /E /NFL /NDL /NJH /NJS /NP /XD $excludeDirs /XF $excludeFiles | Out-Null
 # robocopy exit codes below 8 mean success.
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed staging the plugin (exit code $LASTEXITCODE)" }
