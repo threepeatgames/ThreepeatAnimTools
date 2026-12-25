@@ -1,5 +1,6 @@
 // Engine-free tests for the Tatools loop math and automatic layout.
 //   g++ -std=c++17 -Wall -Wextra -Werror Tests/core_tests.cpp -o core_tests && ./core_tests
+#include "../Source/ThreepeatAnimTools/Private/Core/TatoolsFootMath.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLayout.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLoopMath.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsMotionMath.h"
@@ -253,6 +254,23 @@ static void TestSmooth()
 	for (int I = 10; I < 80; ++I) NEAR(ToRotationVector(Mul(Q[size_t(I)], Inverse(Q[size_t(I - 1)]))).Z, 0.05, 0.005);
 }
 
+/** Holds a foot without a known ball. */
+static std::vector<FVec3> LockOffsets(const std::vector<FVec3>& P, const std::vector<FContact>& Contacts, double BlendFrames)
+{
+	const FFootMotion Foot = { P, P, P };
+	std::vector<FFootStep> Steps;
+	for (const FContact& Contact : Contacts)
+	{
+		FFootStep Step;
+		Step.Frames = Contact;
+		Step.OnBall.assign(size_t(Contact.Last - Contact.First + 1), true);
+		Step.OnHeel = Step.OnBall;
+		Step.Turn.assign(Step.OnBall.size(), 0.0);
+		Steps.push_back(Step);
+	}
+	return HoldSteps(Foot, Steps, BlendFrames, true).Location;
+}
+
 static void TestFootLock()
 {
 	// Two steps: planted with a slow slide, then a swing.
@@ -487,6 +505,122 @@ static void TestMirror()
 	}
 }
 
+/** Swings a finished walk around the origin, feet and all. The feet have a ball 14 in front of the control and a heel 5 behind. */
+static std::vector<FFootMotion> TurnWalk(double DegreesPerSecond, std::vector<FVec3>& OutBody)
+{
+	OutBody.clear();
+	std::vector<FFootMotion> Feet;
+	for (const std::vector<FVec3>& Path : MakeWalk(120.0, 120.0))
+	{
+		FFootMotion Foot;
+		for (size_t I = 0; I < Path.size(); ++I)
+		{
+			const double Turn = DegreesPerSecond * Pi / 180.0 * double(I) / 30.0, Cos = std::cos(Turn), Sin = std::sin(Turn);
+			// The body walks at 120 along its own heading, and turns around itself.
+			const double X = Path[I].X - 4.0 * double(I), Y = Path[I].Y - 10.0;
+			const double BodyX = Turn == 0.0 ? 4.0 * double(I) : 120.0 / (DegreesPerSecond * Pi / 180.0) * Sin;
+			const double BodyY = Turn == 0.0 ? 0.0 : 120.0 / (DegreesPerSecond * Pi / 180.0) * (1.0 - Cos);
+			auto Place = [&](double Ahead) { return FVec3{ BodyX + (X + Ahead) * Cos - Y * Sin, BodyY + (X + Ahead) * Sin + Y * Cos, Path[I].Z }; };
+			Foot.Control.push_back(Place(0.0));
+			Foot.Ball.push_back(Place(14.0));
+			Foot.Heel.push_back(Place(-5.0));
+		}
+		Feet.push_back(Foot);
+	}
+	const double PerFrame = DegreesPerSecond * Pi / 180.0 / 30.0;
+	FVec3 Body = { 0.0, 0.0, 90.0 };
+	for (size_t I = 0; I < Feet[0].Control.size(); ++I)
+	{
+		OutBody.push_back(Body);
+		Body.X += 4.0 * std::cos(PerFrame * (double(I) + 0.5));
+		Body.Y += 4.0 * std::sin(PerFrame * (double(I) + 0.5));
+	}
+	return Feet;
+}
+
+static void TestTurningSteps()
+{
+	for (const double Speed : { 0.0, 30.0, -60.0, 90.0, 120.0 })
+	{
+		std::vector<FVec3> Body;
+		const std::vector<FFootMotion> Feet = TurnWalk(Speed, Body);
+		const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, Body, 30.0, FContactOptions());
+		for (size_t F = 0; F < Feet.size(); ++F)
+		{
+			const FFootMotion& Foot = Feet[F];
+			CHECK(Steps[F].size() >= 3);
+			const FFootOffsets Offsets = HoldSteps(Foot, Steps[F], 4.5, true);
+			int NumHeld = 0;
+			for (const FFootStep& Step : Steps[F])
+			{
+				CHECK(Step.bTurnsWithBody == (Speed != 0.0));
+				for (int I = Step.Frames.First; I <= Step.Frames.Last; ++I)
+				{
+					const size_t Now = size_t(I), First = size_t(Step.Frames.First);
+					auto Ball = [&](size_t At)
+					{
+						const double X = Foot.Ball[At].X - Foot.Control[At].X, Y = Foot.Ball[At].Y - Foot.Control[At].Y, Turn = Offsets.Heading[At];
+						return FVec3{ Foot.Control[At].X + Offsets.Location[At].X + X * std::cos(Turn) - Y * std::sin(Turn), Foot.Control[At].Y + Offsets.Location[At].Y + X * std::sin(Turn) + Y * std::cos(Turn), 0.0 };
+					};
+					NEAR(Ball(Now).X, Ball(First).X, 1e-9);
+					NEAR(Ball(Now).Y, Ball(First).Y, 1e-9);
+					auto Heading = [&](size_t At) { return std::atan2(Foot.Ball[At].Y - Foot.Heel[At].Y, Foot.Ball[At].X - Foot.Heel[At].X) + Offsets.Heading[At]; };
+					NEAR(std::remainder(Heading(Now) - Heading(First), 2.0 * Pi), 0.0, 1e-9);
+					const int Phase = (I + int(F) * 15) % 30;
+					CHECK(Phase <= 17 || Phase >= 28); // never in the middle of the swing
+					++NumHeld;
+				}
+			}
+			CHECK(NumHeld >= 40);
+			// With keys outside, the foot stays as it is at the edges, wherever they cut through the steps.
+			for (int From = 0; From < 40; ++From)
+			{
+				for (int To = From + 6; To < 90; To += 5)
+				{
+					std::vector<FFootMotion> Cut(2);
+					for (size_t Other = 0; Other < 2; ++Other)
+					{
+						auto Part = [&](const std::vector<FVec3>& P) { return std::vector<FVec3>(P.begin() + From, P.begin() + To + 1); };
+						Cut[Other] = { Part(Feet[Other].Control), Part(Feet[Other].Ball), Part(Feet[Other].Heel) };
+					}
+					const std::vector<FVec3> CutBody(Body.begin() + From, Body.begin() + To + 1);
+					const FFootOffsets Kept = HoldSteps(Cut[F], FindSteps(Cut, CutBody, 30.0, FContactOptions())[F], 4.5, true, true, true);
+					NEAR(Length(Kept.Location.front()) + std::fabs(Kept.Heading.front()), 0.0, 1e-9);
+					NEAR(Length(Kept.Location.back()) + std::fabs(Kept.Heading.back()), 0.0, 1e-9);
+				}
+			}
+		}
+	}
+
+	// One foot turns on its ball while the other swings around it. The pivot keeps its turn, and the other foot is never held.
+	std::vector<FFootMotion> Feet(2);
+	for (int I = 0; I < 40; ++I)
+	{
+		const double Turn = Pi / 2.0 * double(I) / 30.0, Cos = std::cos(Turn), Sin = std::sin(Turn);
+		auto Place = [&](double X, double Y) { return FVec3{ X * Cos - Y * Sin, X * Sin + Y * Cos, 0.0 }; };
+		Feet[0].Control.push_back(Place(-14.0, 0.0));
+		Feet[0].Ball.push_back(Place(0.0, 0.0));
+		Feet[0].Heel.push_back(Place(-19.0, 0.0));
+		Feet[1].Control.push_back(Place(-14.0, 40.0));
+		Feet[1].Ball.push_back(Place(0.0, 40.0));
+		Feet[1].Heel.push_back(Place(-19.0, 40.0));
+	}
+	const std::vector<std::vector<FFootStep>> Steps = FindSteps(Feet, MiddleOf(Feet), 30.0, FContactOptions());
+	CHECK(Steps[1].empty());
+	CHECK(Steps[0].size() == 1);
+	if (Steps[0].size() == 1)
+	{
+		CHECK(!Steps[0][0].bTurnsWithBody);
+		const FFootOffsets Offsets = HoldSteps(Feet[0], Steps[0], 4.5, true);
+		for (size_t I = 0; I < 40; ++I)
+		{
+			NEAR(Offsets.Heading[I], 0.0, 1e-9);
+			NEAR(Length(Offsets.Location[I]), 0.0, 1e-6);
+		}
+	}
+	CHECK(FindSteps({}, {}, 30.0, FContactOptions()).empty());
+}
+
 int main()
 {
 	TestInertialOffset();
@@ -500,6 +634,7 @@ int main()
 	TestFootLock();
 	TestFitContacts();
 	TestMatchTravel();
+	TestTurningSteps();
 	TestLineUp();
 	TestMirror();
 	if (Failures) std::printf("%d checks failed\n", Failures); else std::printf("all core tests passed\n");

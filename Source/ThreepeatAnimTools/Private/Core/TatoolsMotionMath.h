@@ -380,50 +380,6 @@ namespace TatoolsCore
 		return Total > 1e-9 ? Along / Total : 0.0;
 	}
 
-	/**
-	 * Holds the foot still during each contact, at its average place, and eases in and out of the hold.
-	 * Returns what to add to each frame.
-	 */
-	inline std::vector<FVec3> LockOffsets(const std::vector<FVec3>& P, const std::vector<FContact>& Contacts, double BlendFrames)
-	{
-		std::vector<FVec3> Offsets(P.size());
-		const int Count = int(P.size());
-		for (int Axis = 0; Axis < 3; ++Axis)
-		{
-			auto Get = [&](int I) { const FVec3& V = P[size_t(I)]; return Axis == 0 ? V.X : Axis == 1 ? V.Y : V.Z; };
-			auto Add = [&](int I, double Value) { FVec3& V = Offsets[size_t(I)]; (Axis == 0 ? V.X : Axis == 1 ? V.Y : V.Z) += Value; };
-			for (size_t C = 0; C < Contacts.size(); ++C)
-			{
-				const int First = Contacts[C].First, Last = Contacts[C].Last;
-				double Held = 0.0;
-				for (int I = First; I <= Last; ++I)
-				{
-					Held += Get(I) / double(Last - First + 1);
-				}
-				for (int I = First; I <= Last; ++I)
-				{
-					Add(I, Held - Get(I));
-				}
-				// Each blend ends before the next contact begins, so holds never disturb one another.
-				const int Before = C > 0 ? Contacts[C - 1].Last : -1;
-				const int After = C + 1 < Contacts.size() ? Contacts[C + 1].First : Count;
-				const double BlendIn = std::min(BlendFrames, double(First - Before));
-				const double BlendOut = std::min(BlendFrames, double(After - Last));
-				const double SpeedIn = First > 0 ? Get(First) - Get(First - 1) : 0.0;
-				const double SpeedOut = Last + 1 < Count ? Get(Last + 1) - Get(Last) : 0.0;
-				for (int I = First - 1; I > Before && First - I < BlendIn; --I)
-				{
-					Add(I, InertialOffset(Held - Get(First), SpeedIn, BlendIn, First - I));
-				}
-				for (int I = Last + 1; I < After && I - Last < BlendOut; ++I)
-				{
-					Add(I, InertialOffset(Held - Get(Last), -SpeedOut, BlendOut, I - Last));
-				}
-			}
-		}
-		return Offsets;
-	}
-
 	// ---------------------------------------------------------------- Placing a clip
 
 	/** Turn about the up axis, then a move over the ground. Height never changes. */
