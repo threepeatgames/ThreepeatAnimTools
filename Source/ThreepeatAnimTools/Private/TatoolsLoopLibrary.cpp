@@ -2,6 +2,7 @@
 
 #include "TatoolsLoopLibrary.h"
 #include "Core/TatoolsBlockingMath.h"
+#include "Core/TatoolsFootMath.h"
 #include "Core/TatoolsLoopMath.h"
 #include "Core/TatoolsMotionMath.h"
 #include "TatoolsChannels.h"
@@ -1538,7 +1539,153 @@ namespace TatoolsLoop
 				}
 			}
 		}
+
+		/** If the control has keys before, or after, the range. */
+		bool HasKeysOutside(const FTake& Take, bool bAfter) const
+		{
+			for (FMovieSceneFloatChannel* const* Group : { Channels.Location, Channels.Rotation })
+			{
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					const TArrayView<const FFrameNumber> Times = Group[Axis] ? Group[Axis]->GetTimes() : TArrayView<const FFrameNumber>();
+					if (Times.Num() > 0 && (bAfter ? Times.Last() > Take.Last : Times[0] < Take.First))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		bool CanTurn() const
+		{
+			return Channels.Rotation[0] && Channels.Rotation[1] && Channels.Rotation[2];
+		}
+
+		/** Turns the control in place about the scene's up axis by an angle at each frame. Radians. */
+		void AddWorldTurns(const FTake& Take, const std::vector<double>& Turns)
+		{
+			double Largest = 0.0;
+			for (const double Turn : Turns)
+			{
+				Largest = FMath::Max(Largest, FMath::Abs(Turn));
+			}
+			if (!CanTurn() || Largest < 1e-6)
+			{
+				return;
+			}
+			TArray<FVector> Offsets;
+			for (int32 Index = 0; Index < World.Num(); ++Index)
+			{
+				const FVec3 Before = Sample3(Channels.Rotation, Take.Times[Index]);
+				FTransform Turned = World[Index];
+				Turned.SetRotation(FQuat(FVector::UpVector, Turns[size_t(Index)]) * World[Index].GetRotation());
+				// Controls on the right side can be mirrored, and Inverse() is wrong for a mirrored parent.
+				const FRotator Local = Turned.GetRelativeTransform(Parent[Index]).Rotator();
+				// Stay on the same turn as the keys, so that the curves do not jump.
+				const FVec3 After = NearestEuler({ Local.Roll, Local.Pitch, Local.Yaw }, Before);
+				Offsets.Add(FVector(After.X - Before.X, After.Y - Before.Y, After.Z - Before.Z));
+			}
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				AddOffset(Channels.Rotation[Axis], Take.First, Take.Last, Take.Step, [&](FFrameNumber Time)
+				{
+					return Offsets[(Time - Take.First).Value / Take.Step.Value][Axis];
+				});
+			}
+		}
 	};
+
+	/** Where the sole of a foot is, in the space of its control. */
+	struct FSole
+	{
+		FVector Ball = FVector::ZeroVector;
+		FVector Heel = FVector::ZeroVector;
+		/** Off when the rig has no bone at the ball of the foot. Then the control itself stands in for the sole. */
+		bool bFound = false;
+	};
+
+	/** Reads the sole from the rest pose: the ball from its bone, and the heel behind the ankle by the size of the foot. */
+	static FSole GetSole(const UControlRig* Rig, FName Control)
+	{
+		FSole Sole;
+		const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
+		const FRigElementKey ControlKey(Control, ERigElementType::Control);
+		if (!Hierarchy || !Hierarchy->Contains(ControlKey))
+		{
+			return Sole;
+		}
+		const FTransform Rest = Hierarchy->GetGlobalTransform(ControlKey, true);
+		const FVector Ankle = Rest.GetLocation();
+		for (const TCHAR* Part : { TEXT("ball"), TEXT("toe") })
+		{
+			for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Bone))
+			{
+				const FString Name = Key.Name.ToString();
+				const FRigElementKey Foot = Hierarchy->GetFirstParent(Key);
+				if (!Name.Contains(Part) || Name.StartsWith(TEXT("ik_")) || Foot.Type != ERigElementType::Bone)
+				{
+					continue;
+				}
+				// The foot this control places is the one whose ankle it sits on.
+				const FVector Ball = Hierarchy->GetGlobalTransform(Key, true).GetLocation();
+				const FVector ToBall = Ball - Ankle;
+				if (FVector::Dist(Hierarchy->GetGlobalTransform(Foot, true).GetLocation(), Ankle) > 0.25 * ToBall.Size() || ToBall.Size2D() < 0.5 * ToBall.Size())
+				{
+					continue;
+				}
+				Sole.Ball = Rest.InverseTransformPosition(Ball);
+				Sole.Heel = Rest.InverseTransformPosition(FVector(Ankle.X - 0.35 * ToBall.X, Ankle.Y - 0.35 * ToBall.Y, Ball.Z));
+				Sole.bFound = true;
+				return Sole;
+			}
+		}
+		return Sole;
+	}
+
+	/** Where the hips are at every frame, which the body turns around. Empty when the character has no such bone. */
+	static std::vector<FVec3> GetHipsPath(const FTake& Take)
+	{
+		std::vector<FVec3> Path;
+		USkeletalMeshComponent* Mesh = Take.Rig.Mesh.Get();
+		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset)
+		{
+			return Path;
+		}
+		const FReferenceSkeleton& Bones = Asset->GetRefSkeleton();
+		for (int32 Bone = 0; Bone < Bones.GetRawBoneNum(); ++Bone)
+		{
+			if (IsHips(Bones.GetBoneName(Bone)))
+			{
+				const TArray<FTransform> World = UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTransforms(Take.Section->GetTypedOuter<ULevelSequence>(), Mesh, Take.Times, EMovieSceneTimeUnit::TickResolution, Bones.GetBoneName(Bone));
+				for (const FTransform& Transform : World)
+				{
+					Path.push_back({ Transform.GetLocation().X, Transform.GetLocation().Y, Transform.GetLocation().Z });
+				}
+				break;
+			}
+		}
+		return Path;
+	}
+
+	static FFootMotion GetFootMotion(const FTracked& Foot, const FSole& Sole)
+	{
+		FFootMotion Motion;
+		Motion.Control = Foot.GetPath();
+		if (!Sole.bFound)
+		{
+			Motion.Ball = Motion.Heel = Motion.Control;
+			return Motion;
+		}
+		for (const FTransform& Transform : Foot.World)
+		{
+			const FVector Ball = Transform.TransformPosition(Sole.Ball), Heel = Transform.TransformPosition(Sole.Heel);
+			Motion.Ball.push_back({ Ball.X, Ball.Y, Ball.Z });
+			Motion.Heel.push_back({ Heel.X, Heel.Y, Heel.Z });
+		}
+		return Motion;
+	}
 
 	/**
 	 * Moves the whole character so that it travels as far as its legs step. Only the controls that carry the character
@@ -1678,7 +1825,7 @@ namespace TatoolsLoop
 			Fit = FitContacts(Paths, Take.FramesPerSecond, FContactOptions());
 			if (Fit.Drift.empty())
 			{
-				// Turning a finished walk also turns the planted feet around the hips, which takes them just over the plain limit.
+				// Clean steps leave room for a looser limit, which catches feet that land or leave during a turn.
 				Fit.Options.MaxSpeed = 30.0;
 			}
 		}
@@ -1687,12 +1834,31 @@ namespace TatoolsLoop
 			Fit.Options.MaxSpeed = Settings.MaxSpeed;
 			Fit.Options.MaxHeight = Settings.MaxHeight;
 		}
-		std::vector<std::vector<FContact>> FootContacts;
-		int32 NumContacts = 0;
-		for (const std::vector<FVec3>& Path : Paths)
+		std::vector<FFootMotion> Motions;
+		TArray<FText> WithoutBall;
+		for (const FTracked& Foot : Feet)
 		{
-			FootContacts.push_back(FindContacts(Path, Take.FramesPerSecond, Fit.Options, Fit.Drift));
-			NumContacts += int32(FootContacts.back().size());
+			const FSole Sole = GetSole(Take.Rig.Rig.Get(), Foot.Name);
+			Motions.push_back(GetFootMotion(Foot, Sole));
+			if (!Sole.bFound)
+			{
+				WithoutBall.Add(FText::FromName(Foot.Name));
+			}
+		}
+		std::vector<FVec3> Body = Feet.Num() > 0 ? GetHipsPath(Take) : std::vector<FVec3>();
+		if (Body.size() != size_t(Take.Times.Num()))
+		{
+			Body = MiddleOf(Motions);
+		}
+		const std::vector<std::vector<FFootStep>> FootSteps = FindSteps(Motions, Body, Take.FramesPerSecond, Fit.Options, Fit.Drift);
+		int32 NumContacts = 0, NumTurned = 0;
+		for (int32 Index = 0; Index < Feet.Num(); ++Index)
+		{
+			for (const FFootStep& Step : FootSteps[size_t(Index)])
+			{
+				++NumContacts;
+				NumTurned += Settings.bHoldFootTurn && Step.bTurnsWithBody && Feet[Index].CanTurn() ? 1 : 0;
+			}
 		}
 		if (NumContacts == 0)
 		{
@@ -1709,12 +1875,15 @@ namespace TatoolsLoop
 		{
 			const std::vector<FVec3> Offsets = MatchTravel(Fit, Take.FramesPerSecond);
 			bMatched = ApplyTravel(Take, Fit, Feet, Offsets, bMovedLater);
-			for (size_t Foot = 0; bMatched && Foot < Paths.size(); ++Foot)
+			for (size_t Foot = 0; bMatched && Foot < Motions.size(); ++Foot)
 			{
-				for (size_t Index = 0; Index < Offsets.size(); ++Index)
+				for (std::vector<FVec3>* Points : { &Motions[Foot].Control, &Motions[Foot].Ball, &Motions[Foot].Heel })
 				{
-					Paths[Foot][Index].X += Offsets[Index].X;
-					Paths[Foot][Index].Y += Offsets[Index].Y;
+					for (size_t Index = 0; Index < Offsets.size(); ++Index)
+					{
+						(*Points)[Index].X += Offsets[Index].X;
+						(*Points)[Index].Y += Offsets[Index].Y;
+					}
 				}
 			}
 		}
@@ -1723,11 +1892,15 @@ namespace TatoolsLoop
 		int32 NumFeet = 0;
 		for (int32 Index = 0; Index < Feet.Num(); ++Index)
 		{
-			const std::vector<FContact>& Contacts = FootContacts[size_t(Index)];
-			if (!Contacts.empty())
+			const std::vector<FFootStep>& Steps = FootSteps[size_t(Index)];
+			if (!Steps.empty())
 			{
+				const bool bHoldTurn = Settings.bHoldFootTurn && Feet[Index].CanTurn();
+				const FFootOffsets Offsets = HoldSteps(Motions[size_t(Index)], Steps, Settings.BlendSeconds * Take.FramesPerSecond, bHoldTurn,
+					Feet[Index].HasKeysOutside(Take, false), Feet[Index].HasKeysOutside(Take, true));
 				bool bUnused = false;
-				Feet[Index].AddWorldOffsets(Take, LockOffsets(Paths[size_t(Index)], Contacts, Settings.BlendSeconds * Take.FramesPerSecond), false, bUnused);
+				Feet[Index].AddWorldOffsets(Take, Offsets.Location, false, bUnused);
+				Feet[Index].AddWorldTurns(Take, Offsets.Heading);
 				++NumFeet;
 			}
 		}
@@ -1745,6 +1918,14 @@ namespace TatoolsLoop
 			}
 		}
 		Parts.Add(FText::Format(LOCTEXT("MsgLockedStepsOnFeet", "Locked {0} steps on {1} feet."), FText::AsNumber(NumContacts), FText::AsNumber(NumFeet)));
+		if (NumTurned > 0)
+		{
+			Parts.Add(FText::Format(LOCTEXT("MsgStepsTurnedWithBody", "In {0} of them the foot turned along with the body, so its direction is held too."), FText::AsNumber(NumTurned)));
+		}
+		if (WithoutBall.Num() > 0)
+		{
+			Parts.Add(FText::Format(LOCTEXT("MsgNoBallOfFoot", "No bone for the ball of the foot was found for {0}, so the control itself is held still."), FText::Join(FText::AsCultureInvariant(TEXT(", ")), WithoutBall)));
+		}
 		if (!bMatched && !Fit.Drift.empty())
 		{
 			Parts.Add(FText::Format(Fit.Slide > 0.0

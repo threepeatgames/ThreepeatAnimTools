@@ -120,6 +120,13 @@ struct THREEPEATANIMTOOLS_API FTatoolsFootLockSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "bFindLimits"))
 	bool bMatchTravel = true;
 
+	/**
+	 * When a planted foot turns along with the body, as after turning a finished walk, hold its direction too. A foot
+	 * that turns on its own ball keeps its turn.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet")
+	bool bHoldFootTurn = true;
+
 	/** A planted foot moves slower than this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Feet", meta = (EditCondition = "!bFindLimits", ClampMin = "0.1", Units = "CentimetersPerSecond"))
 	float MaxSpeed = 20.f;
