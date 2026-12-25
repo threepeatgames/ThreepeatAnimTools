@@ -6,7 +6,7 @@ A preset holds everything the picker needs for one kind of character: buttons, s
 
 1. Open a Level Sequence with your character's Control Rig and select the character.
 2. Open **Tools > Tatools > Tatools Preset Picker**.
-3. Choose **Preset > New from this rig**. Tatools photographs the character with its skeleton and places a button for each control. Fingers and toes go in grids underneath.
+3. Choose **Preset > New from this rig**. Tatools photographs the character with its skeleton and places a button for each control. Fingers and toes go in grids underneath. The photo shows the front, or the side or a corner when that shows the controls much better, for example on an animal. Pick a view under **Background** to choose it yourself.
 4. Turn on **Edit layout** and tidy up.
 
 In Edit layout: drag to move, Shift+click to pick several, Delete to remove, arrow keys to nudge (Shift for 10 units), Ctrl+Z to undo. *Add button* and *Add selection set* use the controls selected on the rig. Changes are saved as you make them.
@@ -15,7 +15,7 @@ The preset that ships with Tatools is never changed. Editing it makes a copy in 
 
 ## Change the background
 
-The **Background** menu can photograph the character again (front, back or side, with or without the skeleton), use the level viewport, or load a PNG or JPG. *Photograph character* keeps your buttons. *Photograph and place buttons* replaces the ones on the main page, except switches and sliders.
+The **Background** menu can photograph the character again (best view, front, back, side or from a corner, with or without the skeleton), use the level viewport, or load a PNG or JPG. *Photograph character* keeps your buttons. *Photograph and place buttons* replaces the ones on the main page, except switches and sliders.
 
 ## Pages, switches and sliders
 

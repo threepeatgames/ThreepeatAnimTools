@@ -58,31 +58,130 @@ namespace TatoolsCore
 		return Words;
 	}
 
+	/** The letters in a name that say left or right. */
+	struct FSideMark
+	{
+		size_t Start = 0;
+		size_t Length = 0;
+		ESide Side = ESide::Center;
+	};
+
+	/**
+	 * Finds "foot_l_ctrl", "L_Foot", "Arm_L_Fk1", "LeftFoot", "footL" and "LFoot". When a name has none of those, "leg_fl"
+	 * and "leg_br" count too, with bOutGuess set: "hatch_fr" can also mean the front one.
+	 */
+	inline std::vector<FSideMark> FindSideMarks(const std::string& Name, bool* bOutGuess = nullptr)
+	{
+		auto IsLetter = [&Name](size_t I) { return I < Name.size() && std::isalpha(static_cast<unsigned char>(Name[I])) != 0; };
+		auto IsUpper = [&Name](size_t I) { return I < Name.size() && std::isupper(static_cast<unsigned char>(Name[I])) != 0; };
+		auto IsLower = [&Name](size_t I) { return I < Name.size() && std::islower(static_cast<unsigned char>(Name[I])) != 0; };
+		std::vector<FSideMark> Marks, Guesses;
+		for (size_t Start = 0; Start < Name.size(); ++Start)
+		{
+			if (!IsLetter(Start) || (Start > 0 && IsLetter(Start - 1)))
+			{
+				continue;
+			}
+			size_t End = Start;
+			std::string Word;
+			for (; IsLetter(End); ++End)
+			{
+				Word.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(Name[End]))));
+			}
+			auto Add = [&](std::vector<FSideMark>& To, size_t At, size_t Length)
+			{
+				To.push_back({ Start + At, Length, Word[At] == 'l' ? ESide::Left : ESide::Right });
+			};
+			bool bFound = false;
+			for (const std::string Side : { "left", "right" })
+			{
+				for (size_t At = Word.find(Side); !bFound && At != std::string::npos; At = Word.find(Side, At + 1))
+				{
+					if (At == 0 || IsUpper(Start + At)) // Not "bright" or "upright".
+					{
+						Add(Marks, At, Side.size());
+						bFound = true;
+					}
+				}
+			}
+			if (bFound)
+			{
+				continue;
+			}
+			const size_t Last = Word.size() - 1;
+			const bool bFirst = Word[0] == 'l' || Word[0] == 'r', bLast = Word[Last] == 'l' || Word[Last] == 'r';
+			if (Word == "l" || Word == "r" || Word == "lf" || Word == "rf" || Word == "lt" || Word == "rt")
+			{
+				Add(Marks, 0, 1);
+			}
+			else if (Last > 0 && bLast && IsUpper(End - 1) && IsLower(End - 2)) // "footL"
+			{
+				Add(Marks, Last, 1);
+			}
+			else if (Last > 1 && bFirst && IsUpper(Start + 1) && IsLower(Start + 2)) // "LFoot"
+			{
+				Add(Marks, 0, 1);
+			}
+			else if (Last == 1 && bLast && std::string("fbhr").find(Word[0]) != std::string::npos) // Front, back, hind and rear.
+			{
+				Add(Guesses, 1, 1);
+			}
+		}
+		if (bOutGuess)
+		{
+			*bOutGuess = Marks.empty() && !Guesses.empty();
+		}
+		return Marks.empty() ? Guesses : Marks;
+	}
+
+	/** "hand_l_ctrl" to "hand_r_ctrl" and back. Returns the same name when it has no side. */
+	inline std::string MirrorSide(const std::string& Name, bool* bOutGuess = nullptr)
+	{
+		const std::vector<FSideMark> Marks = FindSideMarks(Name, bOutGuess);
+		std::string Result = Name;
+		for (size_t Index = Marks.size(); Index-- > 0;) // From the end, because "left" and "right" differ in length.
+		{
+			const FSideMark& Mark = Marks[Index];
+			if (Mark.Side != Marks[0].Side)
+			{
+				continue;
+			}
+			std::string Other = Mark.Length == 1 ? (Mark.Side == ESide::Left ? "r" : "l") : (Mark.Side == ESide::Left ? "right" : "left");
+			for (size_t I = 0; I < Other.size(); ++I)
+			{
+				if (std::isupper(static_cast<unsigned char>(Name[Mark.Start + (I > 0 ? 1 : 0)])))
+				{
+					Other[I] = static_cast<char>(std::toupper(static_cast<unsigned char>(Other[I])));
+				}
+			}
+			Result.replace(Mark.Start, Mark.Length, Other);
+		}
+		return Result;
+	}
+
 	inline FControlInfo ClassifyControl(const std::string& Name)
 	{
 		static const char* const Fingers[5][2] = { { "thumb", "thumb" }, { "index", "index" }, { "middle", "mid" }, { "ring", "ring" }, { "pinky", "little" } };
 		static const char* const Toes[5] = { "bigtoe", "indextoe", "middletoe", "ringtoe", "littletoe" };
 
 		FControlInfo Info;
-		for (std::string Word : SplitName(Name.substr(Name.rfind('/') + 1))) // Modular rigs put "Arm_1/" first.
+		const std::string Short = Name.substr(Name.rfind('/') + 1); // Modular rigs put "Arm_1/" first.
+		std::vector<FSideMark> Marks = FindSideMarks(Short);
+		if (Marks.empty())
+		{
+			Marks = FindSideMarks(Name); // "L Arm/IK" has its side in the module's name.
+		}
+		Info.Side = Marks.empty() ? ESide::Center : Marks[0].Side;
+		for (std::string Word : SplitName(Short))
 		{
 			// "LeftHandIndex1" and "RightFoot_heel_ctrl" have the side stuck to the next word.
 			const size_t Stuck = Word.rfind("left", 0) == 0 ? 4 : Word.rfind("right", 0) == 0 ? 5 : 0;
 			if (Stuck > 0 && Word.size() > Stuck)
 			{
-				Info.Side = Stuck == 4 ? ESide::Left : ESide::Right;
 				Word = Word.substr(Stuck);
 				Word = Word.rfind("hand", 0) == 0 && Word.size() > 4 ? Word.substr(4) : Word;
 			}
-			if (Word == "l" || Word == "left" || Word == "lf" || Word == "lt")
-			{
-				Info.Side = ESide::Left;
-			}
-			else if (Word == "r" || Word == "right" || Word == "rt")
-			{
-				Info.Side = ESide::Right;
-			}
-			else if (Word == "metacarpal" || Word == "meta")
+			if (Word == "metacarpal" || Word == "meta")
 			{
 				Info.Segment = 0;
 			}
@@ -107,6 +206,19 @@ namespace TatoolsCore
 				}
 			}
 		}
+		const size_t Slash = Name.rfind('/');
+		if (Info.Digit < 0 && Slash != std::string::npos && Slash > 0)
+		{
+			// "L Index/FK 0" has its finger in the module's name, and counts the knuckles from 0.
+			const FControlInfo Module = ClassifyControl(Name.substr(0, Slash));
+			const std::vector<std::string> Words = SplitName(Short);
+			if (Module.Digit >= 0 && Words.size() == 2 && Words[0] == "fk" && Words[1].size() == 1 && Words[1][0] <= '3')
+			{
+				Info.Digit = Module.Digit;
+				Info.bToe = Module.bToe;
+				Info.Segment = Words[1][0] - '0';
+			}
+		}
 		if (Info.Side == ESide::Center)
 		{
 			Info.Digit = -1; // Without a side there is no hand to put it on ("ring_ctrl" may be a real ring).
@@ -120,6 +232,38 @@ namespace TatoolsCore
 		double X = 0.0, Y = 0.0;
 		double W = 0.0, H = 0.0;
 	};
+
+	/** How many pairs of buttons cover each other. */
+	inline int CountOverlaps(const std::vector<FLayoutBox>& Boxes)
+	{
+		int Count = 0;
+		for (size_t I = 0; I < Boxes.size(); ++I)
+		{
+			for (size_t J = I + 1; J < Boxes.size(); ++J)
+			{
+				const FLayoutBox& A = Boxes[I];
+				const FLayoutBox& B = Boxes[J];
+				Count += std::fabs(A.X - B.X) < (A.W + B.W) * 0.5 && std::fabs(A.Y - B.Y) < (A.H + B.H) * 0.5;
+			}
+		}
+		return Count;
+	}
+
+	/**
+	 * Picks the view that shows the controls best, given the overlaps in each. The first is the one people expect, so
+	 * another one must be much clearer. Only a character that is longer than it is wide never gets the first: it hides
+	 * its body, tail and back legs behind its head.
+	 */
+	inline size_t PickView(const std::vector<int>& Overlaps, double Width, double Length)
+	{
+		size_t Best = 0;
+		for (size_t Index = 1; Index < Overlaps.size(); ++Index)
+		{
+			const double Limit = Best > 0 ? double(Overlaps[Best]) : Length > 1.3 * Width ? double(Overlaps[Index]) + 1.0 : 0.6 * Overlaps[0] - 10.0;
+			Best = Overlaps[Index] < Limit ? Index : Best;
+		}
+		return Best;
+	}
 
 	/** Pushes overlapping boxes apart along the axis that needs the smaller move, staying inside the area. */
 	inline void Declutter(std::vector<FLayoutBox>& Boxes, double AreaW, double AreaH, double Gap = 3.0, int Iterations = 400)

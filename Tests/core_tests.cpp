@@ -161,9 +161,42 @@ static void TestLayout()
 	CHECK(ClassifyControl("ring_ctrl").Digit == -1);
 	CHECK(ClassifyControl("foot_r_ik_ctrl").Side == ESide::Right);
 	CHECK(ClassifyControl("Foot_1/LeftFoot_heel_ctrl").Side == ESide::Left);
+	C = ClassifyControl("L Index/FK 0");
+	CHECK(C.Side == ESide::Left && C.Digit == 1 && C.Segment == 0);
+	CHECK(ClassifyControl("L Arm/FK 1").Digit == -1 && ClassifyControl("Spine/FK 1").Digit == -1);
+	CHECK(ClassifyControl("L Arm/IK").Side == ESide::Left && MirrorSide("L Arm/IK") == "R Arm/IK");
 	CHECK(ClassifyControl("Arm_1/hand_r_ctrl").Side == ESide::Right);
 	C = ClassifyControl("RightHandIndex2");
 	CHECK(C.Side == ESide::Right && C.Digit == 1 && C.Segment == 2);
+
+	// Rigs name their sides in many ways.
+	const char* const Pairs[][2] = { { "hand_l_ik_ctrl", "hand_r_ik_ctrl" }, { "L_Thigh_FK_ctrl", "R_Thigh_FK_ctrl" }, { "Arm_L_Fk1_Ctl", "Arm_R_Fk1_Ctl" },
+		{ "LeftHandIndex1", "RightHandIndex1" }, { "FrontLeftFoot", "FrontRightFoot" }, { "leg_bk_04_l_pv_ctrl", "leg_bk_04_r_pv_ctrl" }, { "footL", "footR" },
+		{ "LFoot_ctrl", "RFoot_ctrl" }, { "foot_l", "foot_r" }, { "Arm.L", "Arm.R" }, { "leg_fl_ctrl", "leg_fr_ctrl" }, { "LEFT_ARM", "RIGHT_ARM" }, { "toe_fr_01_l_ctrl", "toe_fr_01_r_ctrl" } };
+	for (const char* const (&Pair)[2] : Pairs)
+	{
+		CHECK(MirrorSide(Pair[0]) == Pair[1] && MirrorSide(Pair[1]) == Pair[0]);
+		CHECK(ClassifyControl(Pair[0]).Side == ESide::Left && ClassifyControl(Pair[1]).Side == ESide::Right);
+	}
+	for (const char* const Name : { "spine_01_ctrl", "root_ctrl", "tail_ctrl", "bright_ctrl", "upright_ctrl", "head_global_ctrl", "Pelvis_ctrl", "LOD0", "ctrl_FK" })
+	{
+		CHECK(MirrorSide(Name) == Name && ClassifyControl(Name).Side == ESide::Center);
+	}
+	bool bGuess = false;
+	MirrorSide("hatch_fr_ctrl", &bGuess);
+	CHECK(bGuess);
+	MirrorSide("hatch_fr_l_ctrl", &bGuess);
+	CHECK(!bGuess);
+
+	// The front unless another view is much clearer.
+	CHECK(CountOverlaps({ { 0, 0, 22, 22 }, { 10, 10, 22, 22 }, { 40, 0, 22, 22 } }) == 1);
+	CHECK(PickView({ 100, 80, 70 }, 180, 40) == 0);
+	CHECK(PickView({ 0, 0, 0 }, 180, 40) == 0);
+	CHECK(PickView({ 300, 120, 60 }, 90, 80) == 2);
+	CHECK(PickView({ 300, 60, 120 }, 90, 80) == 1);
+	// But never the front of something long, however the buttons fall.
+	CHECK(PickView({ 330, 1180, 700 }, 200, 1760) == 2);
+	CHECK(PickView({ 0, 0, 0 }, 100, 200) == 1);
 
 	// 30 controls on top of each other must separate and stay on the canvas.
 	std::vector<FLayoutBox> B(30, FLayoutBox{ 500, 400, 26, 26 });

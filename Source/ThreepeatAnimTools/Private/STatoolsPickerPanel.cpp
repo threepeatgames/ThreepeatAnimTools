@@ -354,8 +354,8 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeBackgroundMenu()
 			FIsActionChecked::CreateSPLambda(this, [this]() { return SnapshotOptions.bDrawSkeleton; })),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
 	const TPair<FText, ESnapshotView> Views[] = {
-		{ LOCTEXT("Front", "Front"), ESnapshotView::Front }, { LOCTEXT("Back", "Back"), ESnapshotView::Back },
-		{ LOCTEXT("Left", "Left side"), ESnapshotView::Left }, { LOCTEXT("Right", "Right side"), ESnapshotView::Right } };
+		{ LOCTEXT("Automatic", "Best view"), ESnapshotView::Automatic }, { LOCTEXT("Front", "Front"), ESnapshotView::Front }, { LOCTEXT("Back", "Back"), ESnapshotView::Back },
+		{ LOCTEXT("Left", "Left side"), ESnapshotView::Left }, { LOCTEXT("Right", "Right side"), ESnapshotView::Right }, { LOCTEXT("Corner", "From a corner"), ESnapshotView::Corner } };
 	for (const TPair<FText, ESnapshotView>& View : Views)
 	{
 		const ESnapshotView Value = View.Value;

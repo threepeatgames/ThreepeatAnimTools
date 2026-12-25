@@ -8,8 +8,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 ### Added
 - **Tatools Preset Picker** (Tools > Tatools): a new picker with one preset per kind of character.
   - Edit layout mode: move, add, recolor and delete buttons and selection sets, with undo.
-  - *New from this rig* photographs the character with its skeleton and places a button for every control, so rigs with their own control names work too.
-  - Backgrounds can be a photo of the character (front, back or side), the level viewport, or a picture file.
+  - *New from this rig* photographs the character with its skeleton and places a button for every control, so rigs with their own control names work too. Animals and machines are photographed from the side or a corner when the front would hide too much.
+  - Backgrounds can be a photo of the character (front, back, side or from a corner), the level viewport, or a picture file.
   - Import and export presets as one `.tatools.json` file with the background included. Project presets are saved in `Config/Tatools/Presets`.
   - Load presets from Data Tables and save them to one. Tables made for the classic picker bring their selection sets along.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.

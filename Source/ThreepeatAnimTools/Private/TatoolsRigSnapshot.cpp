@@ -4,6 +4,7 @@
 #include "Core/TatoolsLayout.h"
 #include "TatoolsCompat.h"
 #include "TatoolsSequencerUtils.h"
+#include "ThreepeatAnimTools.h"
 
 #include "AssetCompilingManager.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -20,6 +21,8 @@
 #include "PreviewScene.h"
 #include "ReferenceSkeleton.h"
 #include "RenderingThread.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Rigs/RigHierarchy.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
@@ -87,7 +90,10 @@ namespace TatoolsPrivate
 		/** Direction the camera looks in. */
 		FVector Forward = FVector(0, -1, 0);
 		FVector Right = FVector(1, 0, 0);
+		FVector Up = FVector(0, 0, 1);
 		double OrthoWidth = 200.0;
+		/** From the center to the camera. */
+		double Distance = 1000.0;
 		int32 Width = 0;
 		int32 Height = 0;
 
@@ -95,16 +101,15 @@ namespace TatoolsPrivate
 		{
 			const FVector Delta = Point - Center;
 			const double PixelsPerUnit = Width / OrthoWidth;
-			return FVector2D(Width * 0.5 + FVector::DotProduct(Delta, Right) * PixelsPerUnit, Height * 0.5 - Delta.Z * PixelsPerUnit);
+			return FVector2D(Width * 0.5 + FVector::DotProduct(Delta, Right) * PixelsPerUnit, Height * 0.5 - FVector::DotProduct(Delta, Up) * PixelsPerUnit);
 		}
 	};
 
-	static FView MakeView(const FBox& Bounds, ESnapshotView View, int32 Width, int32 Height)
+	static FView MakeView(const TArray<FVector>& Points, ESnapshotView View, int32 Width, int32 Height)
 	{
 		FView Result;
 		Result.Width = Width;
 		Result.Height = Height;
-		Result.Center = Bounds.GetCenter();
 		// Unreal characters face +Y in their own space.
 		switch (View)
 		{
@@ -112,11 +117,20 @@ namespace TatoolsPrivate
 		case ESnapshotView::Back: Result.Forward = FVector(0, 1, 0); break;
 		case ESnapshotView::Left: Result.Forward = FVector(-1, 0, 0); break;
 		case ESnapshotView::Right: Result.Forward = FVector(1, 0, 0); break;
+		case ESnapshotView::Corner: Result.Forward = FVector(-0.6, -0.7, -0.4).GetSafeNormal(); break;
+		default: break;
 		}
-		Result.Right = FVector::CrossProduct(FVector::UpVector, Result.Forward);
-		const FVector Size = Bounds.GetSize();
-		const double Across = FMath::Abs(FVector::DotProduct(Size, Result.Right));
-		Result.OrthoWidth = FMath::Max3(Across * 1.12, Size.Z * 1.08 * Width / Height, 1.0);
+		Result.Right = FVector::CrossProduct(FVector::UpVector, Result.Forward).GetSafeNormal();
+		Result.Up = FVector::CrossProduct(Result.Forward, Result.Right);
+		FBox Bounds(ForceInit); // As seen from the camera.
+		for (const FVector& Point : Points)
+		{
+			Bounds += FVector(FVector::DotProduct(Point, Result.Forward), FVector::DotProduct(Point, Result.Right), FVector::DotProduct(Point, Result.Up));
+		}
+		const FVector Center = Bounds.GetCenter(), Size = Bounds.GetSize();
+		Result.Center = Result.Forward * Center.X + Result.Right * Center.Y + Result.Up * Center.Z;
+		Result.OrthoWidth = FMath::Max3(Size.Y * 1.12, Size.Z * 1.08 * Width / Height, 1.0);
+		Result.Distance = FMath::Max(1000.0, Size.X * 0.5 + 100.0); // Outside of long characters too.
 		return Result;
 	}
 
@@ -229,10 +243,42 @@ namespace TatoolsPrivate
 		return Result;
 	}
 
+	/** The shape of the character. The bounds of a mesh are often much larger, which would make the character small. */
+	static TArray<FVector> GetPoints(const FRigInfo& Rig)
+	{
+		TArray<FVector> Points;
+		for (const USkeletalMeshComponent* Part : GetParts(Rig)) // The body of a MetaHuman stops at the neck. Its head and clothes are other meshes.
+		{
+			const int32 NumBefore = Points.Num();
+			const FSkeletalMeshModel* Model = Part->GetSkeletalMeshAsset()->GetImportedModel();
+			if (Model && Model->LODModels.Num() > 0)
+			{
+				for (const FSkelMeshSection& Section : Model->LODModels[0].Sections)
+				{
+					const int32 Step = FMath::Max(1, Section.SoftVertices.Num() / 2000); // Plenty for the outline.
+					for (int32 Index = 0; Index < Section.SoftVertices.Num(); Index += Step)
+					{
+						Points.Add(FVector(Section.SoftVertices[Index].Position));
+					}
+				}
+			}
+			if (Points.Num() == NumBefore)
+			{
+				const FBox Box = Part->GetSkeletalMeshAsset()->GetBounds().GetBox();
+				for (int32 Corner = 0; Corner < 8; ++Corner)
+				{
+					Points.Add(FVector(Corner & 1 ? Box.Max.X : Box.Min.X, Corner & 2 ? Box.Max.Y : Box.Min.Y, Corner & 4 ? Box.Max.Z : Box.Min.Z));
+				}
+			}
+		}
+		return Points;
+	}
+
 	static bool RenderCharacter(const FRigInfo& Rig, const FView& View, TArray<FColor>& OutPixels, FString& OutError)
 	{
 		// A private scene: nothing in the level changes, and level lighting and set dressing stay out of the picture.
 		FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false));
+		Scene.SetLightDirection(FRotator(-40.0, View.Forward.Rotation().Yaw + 22.5, 0.0)); // From over the camera's shoulder.
 
 		for (const USkeletalMeshComponent* Part : GetParts(Rig))
 		{
@@ -267,7 +313,7 @@ namespace TatoolsPrivate
 		Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 		Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
 		Camera->PostProcessBlendWeight = 1.f;
-		Scene.AddComponent(Camera, FTransform(View.Forward.Rotation(), View.Center - View.Forward * 1000.0));
+		Scene.AddComponent(Camera, FTransform(View.Forward.Rotation(), View.Center - View.Forward * View.Distance));
 
 		// Without this the first picture of a new character comes out in the grey default material.
 		FAssetCompilingManager::Get().FinishAllCompilation();
@@ -300,6 +346,48 @@ namespace TatoolsPrivate
 			: FLinearColor(0.75f, 0.35f, 0.02f, 0.85f);
 	}
 
+	/** Whether a control has a shape to click. Channels, switches and sliders do not get a button over the body. */
+	static bool IsBodyControl(const URigHierarchy& Hierarchy, const FRigElementKey& Key)
+	{
+		const FRigControlElement* Element = Hierarchy.Find<FRigControlElement>(Key);
+		if (!Element || TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).AnimationType != ERigControlAnimationType::AnimationControl)
+		{
+			return false;
+		}
+		const ERigControlType Type = TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).ControlType;
+		return Type != ERigControlType::Bool && Type != ERigControlType::Integer && Type != ERigControlType::Float && Type != ERigControlType::ScaleFloat;
+	}
+
+	static TatoolsCore::FLayoutBox GetButtonBox(const URigHierarchy& Hierarchy, const FRigElementKey& Key, const FView& View, const FTatoolsPickerPreset& Preset)
+	{
+		const FVector2D Pixel = View.Project(Hierarchy.GetInitialGlobalTransform(Key).GetLocation());
+		const FVector2D Position = Preset.BackgroundPosition + Pixel * Preset.BackgroundSize / FVector2D(View.Width, View.Height);
+		return { Position.X, Position.Y, 22.0, 22.0 };
+	}
+
+	static FView PickView(const TArray<FVector>& Points, const URigHierarchy& Hierarchy, const FTatoolsPickerPreset& Preset, int32 Width, int32 Height)
+	{
+		TArray<FView> Views;
+		std::vector<int> Overlaps;
+		for (const ESnapshotView Kind : { ESnapshotView::Front, ESnapshotView::Left, ESnapshotView::Corner })
+		{
+			const FView& View = Views.Add_GetRef(MakeView(Points, Kind, Width, Height));
+			std::vector<TatoolsCore::FLayoutBox> Boxes;
+			for (const FRigElementKey& Key : Hierarchy.GetAllKeys(false, ERigElementType::Control))
+			{
+				const TatoolsCore::FControlInfo Info = TatoolsCore::ClassifyControl(TCHAR_TO_UTF8(*Key.Name.ToString()));
+				if (IsBodyControl(Hierarchy, Key) && (Info.Digit < 0 || Info.Segment > 3))
+				{
+					Boxes.push_back(GetButtonBox(Hierarchy, Key, View, Preset));
+				}
+			}
+			Overlaps.push_back(TatoolsCore::CountOverlaps(Boxes));
+		}
+		UE_LOG(LogTatools, Verbose, TEXT("Buttons that cover each other: %d from the front, %d from the side, %d from the corner."), Overlaps[0], Overlaps[1], Overlaps[2]);
+		const FVector Size = FBox(Points).GetSize();
+		return Views[int32(TatoolsCore::PickView(Overlaps, Size.X, Size.Y))];
+	}
+
 	/** One button per control: finger and toe grids under the picture, everything else over the body. */
 	static void PlaceButtons(const URigHierarchy& Hierarchy, const FView& View, FTatoolsPickerPreset& Preset)
 	{
@@ -310,16 +398,11 @@ namespace TatoolsPrivate
 		TArray<FTatoolsPickerButton> BodyButtons;
 		std::vector<FLayoutBox> Boxes;
 		TMap<FString, FTatoolsPickerButton> WholeHands;
+		TSet<FIntPoint> UsedCells;
 
 		for (const FRigElementKey& Key : Hierarchy.GetAllKeys(false, ERigElementType::Control))
 		{
-			const FRigControlElement* Element = Hierarchy.Find<FRigControlElement>(Key);
-			if (!Element || TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).AnimationType != ERigControlAnimationType::AnimationControl)
-			{
-				continue; // Channels and helper controls have no shape to click.
-			}
-			const ERigControlType Type = TATOOLS_CONTROL_SETTINGS(Hierarchy, Element).ControlType;
-			if (Type == ERigControlType::Bool || Type == ERigControlType::Integer || Type == ERigControlType::Float || Type == ERigControlType::ScaleFloat)
+			if (!IsBodyControl(Hierarchy, Key))
 			{
 				continue;
 			}
@@ -339,6 +422,16 @@ namespace TatoolsPrivate
 				Button.Position.X = Preset.CanvasSize.X * 0.5 + (bLeft ? Middle - Column : -Middle + Column);
 				Button.Position.Y = 965.0 + Info.Segment * Spacing;
 				Button.Size = FVector2D(Spacing - 8.0, Spacing - 8.0);
+				bool bTaken = false;
+				UsedCells.Add(FIntPoint(Button.Position.X, Button.Position.Y), &bTaken);
+				if (bTaken)
+				{
+					// The fingers of a wing, or a second pair of hands. Those go over the body.
+					Button.Size = FVector2D(22.0, 22.0);
+					BodyButtons.Add(Button);
+					Boxes.push_back(GetButtonBox(Hierarchy, Key, View, Preset));
+					continue;
+				}
 				Preset.Buttons.Add(Button);
 
 				const FString Group = FString(bLeft ? TEXT("Left ") : TEXT("Right ")) + (Info.bToe ? TEXT("toes") : TEXT("hand"));
@@ -351,10 +444,8 @@ namespace TatoolsPrivate
 				continue;
 			}
 
-			const FVector2D Pixel = View.Project(Hierarchy.GetInitialGlobalTransform(Key).GetLocation());
-			const FVector2D Position = Preset.BackgroundPosition + Pixel * Preset.BackgroundSize / FVector2D(View.Width, View.Height);
 			BodyButtons.Add(Button);
-			Boxes.push_back({ Position.X, Position.Y, 22.0, 22.0 });
+			Boxes.push_back(GetButtonBox(Hierarchy, Key, View, Preset));
 		}
 
 		// Controls often share a spot (IK and FK, a control and its offset). Spread them so each can be clicked.
@@ -396,12 +487,8 @@ namespace TatoolsPrivate
 
 		const int32 Height = 1080;
 		const int32 Width = FMath::Clamp(FMath::RoundToInt32(Height * Result.BackgroundSize.X / FMath::Max(Result.BackgroundSize.Y, 1.0)), 256, 2048);
-		FBox Bounds(ForceInit); // The body of a MetaHuman stops at the neck. Its head and clothes are other meshes.
-		for (const USkeletalMeshComponent* Part : GetParts(Rig))
-		{
-			Bounds += Part->GetSkeletalMeshAsset()->GetBounds().GetBox();
-		}
-		const FView View = MakeView(Bounds, Options.View, Width, Height);
+		const TArray<FVector> Points = GetPoints(Rig);
+		const FView View = Options.View == ESnapshotView::Automatic ? PickView(Points, *Hierarchy, Result, Width, Height) : MakeView(Points, Options.View, Width, Height);
 
 		TArray<FColor> Pixels;
 		if (!RenderCharacter(Rig, View, Pixels, OutError))
