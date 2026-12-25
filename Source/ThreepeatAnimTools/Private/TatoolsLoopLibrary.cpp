@@ -913,6 +913,38 @@ namespace TatoolsLoop
 		return false;
 	}
 
+	/** A temporary copy of the clip with the whole skeleton moved by its root bone. Sizes stay as they are. */
+	static UAnimSequence* MoveClip(UAnimSequence* Clip, const FTransform& Move)
+	{
+		const FReferenceSkeleton& Ref = Clip->GetSkeleton()->GetReferenceSkeleton();
+		UAnimSequence* Result = DuplicateObject<UAnimSequence>(Clip, GetTransientPackage());
+		const FName Root = Ref.GetBoneName(0);
+		IAnimationDataController& Controller = Result->GetController();
+		const IAnimationDataModel* Model = Result->GetDataModel();
+		TArray<FTransform> Keys;
+		if (Model->IsValidBoneTrackName(Root))
+		{
+			Model->GetBoneTrackTransforms(Root, Keys);
+		}
+		else
+		{
+			Controller.AddBoneCurve(Root, false);
+		}
+		if (Keys.Num() == 0)
+		{
+			Keys.Init(Ref.GetRawRefBonePose()[0], Model->GetNumberOfKeys());
+		}
+		TArray<FVector> Positions, Scales;
+		TArray<FQuat> Rotations;
+		for (const FTransform& Key : Keys)
+		{
+			Positions.Add(Move.TransformPosition(Key.GetLocation()));
+			Rotations.Add(Move.GetRotation() * Key.GetRotation());
+			Scales.Add(Key.GetScale3D());
+		}
+		return Controller.SetBoneTrackKeys(Root, Positions, Rotations, Scales, false) ? Result : nullptr;
+	}
+
 	/**
 	 * A temporary copy of the clip that starts where the character is, facing the same way. The whole skeleton is
 	 * moved by its root bone, so the performance itself does not change. Null when the skeleton has no hips.
@@ -957,35 +989,14 @@ namespace TatoolsLoop
 		From.SetLocation(Now.Hips.GetLocation());
 		To.SetLocation(Wanted.Hips.GetLocation());
 		const FPlacement Placement = LineUp(From, To);
-		const FTransform Move(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0));
+		return MoveClip(Clip, FTransform(FQuat(FVector::UpVector, Placement.Yaw), FVector(Placement.X, Placement.Y, 0.0)));
+	}
 
-		UAnimSequence* Result = DuplicateObject<UAnimSequence>(Clip, GetTransientPackage());
-		const FName Root = Ref.GetBoneName(0);
-		IAnimationDataController& Controller = Result->GetController();
-		const IAnimationDataModel* Model = Result->GetDataModel();
-		TArray<FTransform> Keys;
-		if (Model->IsValidBoneTrackName(Root))
-		{
-			Model->GetBoneTrackTransforms(Root, Keys);
-		}
-		else
-		{
-			Controller.AddBoneCurve(Root, false);
-		}
-		if (Keys.Num() == 0)
-		{
-			Keys.Init(Ref.GetRawRefBonePose()[0], Model->GetNumberOfKeys());
-		}
-		TArray<FVector> Positions, Scales;
-		TArray<FQuat> Rotations;
-		for (const FTransform& Key : Keys)
-		{
-			const FTransform Moved = Key * Move;
-			Positions.Add(Moved.GetLocation());
-			Rotations.Add(Moved.GetRotation());
-			Scales.Add(Moved.GetScale3D());
-		}
-		return Controller.SetBoneTrackKeys(Root, Positions, Rotations, Scales, false) ? Result : nullptr;
+	/** Where in the level the clip's origin was when it was recorded. Tatools Studio saves this with the clip. */
+	static bool GetRecordedPlace(const UAnimSequence* Clip, FTransform& OutPlace)
+	{
+		const FString Value = Clip->GetPackage()->GetMetaData().GetValue(Clip, TEXT("TatoolsRecordedPlace"));
+		return !Value.IsEmpty() && OutPlace.InitFromString(Value) && !OutPlace.ContainsNaN();
 	}
 }
 
@@ -1013,6 +1024,9 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 		OutMessage = LOCTEXT("MsgTheRigIsNotBoundTo", "The rig is not bound to a character with a skeletal mesh.").ToString();
 		return false;
 	}
+
+	FTransform RecordedPlace;
+	const bool bKnowsPlace = !Settings.bStartAtCharacter && GetRecordedPlace(Clip, RecordedPlace); // Retargeting makes a new clip.
 
 	const USkeleton* ClipSkeleton = Clip->GetSkeleton();
 	if (ClipSkeleton != Mesh->GetSkeleton() && !(ClipSkeleton && Mesh->GetSkeleton()->IsCompatibleForEditor(ClipSkeleton)))
@@ -1057,6 +1071,17 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 		UAnimSequence* Placed = GetRigStance(Rig.Rig.Get(), Stance) ? PlaceClip(Clip, Stance) : nullptr;
 		bPlaced = Placed != nullptr;
 		Clip = bPlaced ? Placed : Clip;
+	}
+	else if (bKnowsPlace)
+	{
+		// The rig works in the character's space, so a character that is not at the origin has to be taken out.
+		UAnimSequence* Placed = MoveClip(Clip, RecordedPlace.GetRelativeTransform(MeshComponent->GetComponentTransform()));
+		if (!Placed)
+		{
+			OutMessage = LOCTEXT("MsgCouldNotMoveTheClip", "The clip could not be moved to the place where it was recorded.").ToString();
+			return false;
+		}
+		Clip = Placed;
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("InsertAnimation", "Insert Animation On Rig"));
@@ -1106,6 +1131,10 @@ bool UTatoolsLoopLibrary::InsertAnimation(UAnimSequence* Clip, const FTatoolsIns
 	if (Settings.bStartAtCharacter && !bPlaced)
 	{
 		OutMessage += LOCTEXT("MsgItPlaysWhereItWasRecorded", " It plays where it was recorded, because no bone named pelvis or hips was found.").ToString();
+	}
+	if (bKnowsPlace)
+	{
+		OutMessage += LOCTEXT("MsgItPlaysAtItsPlace", " It plays at the place in the level where it was recorded.").ToString();
 	}
 	return true;
 }
