@@ -1465,6 +1465,11 @@ namespace TatoolsLoop
 		if (Settings.bFindLimits)
 		{
 			Fit = FitContacts(Paths, Take.FramesPerSecond, FContactOptions());
+			if (Fit.Drift.empty())
+			{
+				// Turning a finished walk also turns the planted feet around the hips, which takes them just over the plain limit.
+				Fit.Options.MaxSpeed = 30.0;
+			}
 		}
 		else
 		{
@@ -1592,20 +1597,40 @@ namespace TatoolsLoop
 					After[Axis].push_back(*Values[Axis]);
 				}
 			}
+			// Keys after the range still count their turns the old way. Unless the curves meet them, write every value like it was.
+			bool bOldTurns = false;
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				bOldTurns |= IsAnimated(Channels[Axis]) && Channels[Axis]->GetTimes().Last() > Take.Last && FMath::Abs(After[Axis].back() - Before[Axis].back()) > 1.0;
+			}
+			for (int32 Axis = 0; Axis < Num; ++Axis)
+			{
+				const std::vector<double> Continuous = After[Axis];
+				SmoothSeries(After[Axis], CutoffHz, Take.FramesPerSecond);
+				for (int32 Index = 0; Index <= Take.NumFrames; ++Index)
+				{
+					// Fade in at both ends so the range still meets the keys around it.
+					const double Fade = FMath::Clamp(FMath::Min(Index, Take.NumFrames - Index) / 3.0, 0.0, 1.0);
+					After[Axis][Index] = FMath::Lerp(Continuous[Index], After[Axis][Index], Fade);
+				}
+			}
+			for (int32 Index = 0; bAngles && bOldTurns && Index <= Take.NumFrames; ++Index)
+			{
+				const FVec3 Value = NearestEuler({ After[0][Index], After[1][Index], After[2][Index] }, { Before[0][Index], Before[1][Index], Before[2][Index] });
+				After[0][Index] = Value.X;
+				After[1][Index] = Value.Y;
+				After[2][Index] = Value.Z;
+			}
 			for (int32 Axis = 0; Axis < Num; ++Axis)
 			{
 				if (!IsAnimated(Channels[Axis]))
 				{
 					continue;
 				}
-				const std::vector<double> Continuous = After[Axis];
-				SmoothSeries(After[Axis], CutoffHz, Take.FramesPerSecond);
 				AddOffset(Channels[Axis], Take.First, Take.Last, Take.Step, [&](FFrameNumber Time)
 				{
-					// Fade in at both ends so the range still meets the keys around it.
 					const int32 Index = (Time - Take.First).Value / Take.Step.Value;
-					const double Fade = FMath::Clamp(FMath::Min(Index, Take.NumFrames - Index) / 3.0, 0.0, 1.0);
-					return FMath::Lerp(Continuous[Index], After[Axis][Index], Fade) - Before[Axis][Index];
+					return After[Axis][Index] - Before[Axis][Index];
 				});
 				++NumChanged;
 			}

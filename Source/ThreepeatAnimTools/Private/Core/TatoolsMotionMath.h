@@ -147,6 +147,35 @@ namespace TatoolsCore
 		return Length(Rest) <= Options.MaxSpeed + 0.5 * Length(Drift) && Height <= Options.MaxHeight;
 	}
 
+	/** Finds when a foot is planted. Z is up. Drift is how a planted foot moves at each frame, empty for not at all. */
+	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
+	{
+		std::vector<FContact> Result;
+		const int Count = int(P.size());
+		if (Count < 3)
+		{
+			return Result;
+		}
+		const double Lowest = GetLowest(P);
+		for (int I = 0; I < Count; ++I)
+		{
+			if (!IsPlanted(VelocityAt(P, I, FramesPerSecond), Drift.empty() ? FVec3() : Drift[size_t(I)], P[size_t(I)].Z - Lowest, Options))
+			{
+				continue;
+			}
+			if (!Result.empty() && I - Result.back().Last - 1 <= Options.MaxGap)
+			{
+				Result.back().Last = I;
+			}
+			else
+			{
+				Result.push_back({ I, I });
+			}
+		}
+		Result.erase(std::remove_if(Result.begin(), Result.end(), [&Options](const FContact& C) { return C.Last - C.First + 1 < Options.MinFrames; }), Result.end());
+		return Result;
+	}
+
 	struct FContactFit
 	{
 		FContactOptions Options;
@@ -267,35 +296,35 @@ namespace TatoolsCore
 		{
 			Result.Options.MaxHeight = std::max(Defaults.MaxHeight, Heights[size_t(0.95 * double(Heights.size() - 1))]);
 		}
-		return Result;
-	}
 
-	/** Finds when a foot is planted. Z is up. Drift is how a planted foot moves at each frame, empty for not at all. */
-	inline std::vector<FContact> FindContacts(const std::vector<FVec3>& P, double FramesPerSecond, const FContactOptions& Options, const std::vector<FVec3>& Drift = {})
-	{
-		std::vector<FContact> Result;
-		const int Count = int(P.size());
-		if (Count < 3)
+		// So far the slide is only good to find the steps. Feet roll as they land and lift, so measure it in the middle of each.
+		std::vector<double> Shares;
+		for (const std::vector<FVec3>& Foot : Feet)
 		{
-			return Result;
-		}
-		const double Lowest = GetLowest(P);
-		for (int I = 0; I < Count; ++I)
-		{
-			if (!IsPlanted(VelocityAt(P, I, FramesPerSecond), Drift.empty() ? FVec3() : Drift[size_t(I)], P[size_t(I)].Z - Lowest, Options))
+			for (const FContact& Contact : FindContacts(Foot, FramesPerSecond, Result.Options, Result.Drift))
 			{
-				continue;
-			}
-			if (!Result.empty() && I - Result.back().Last - 1 <= Options.MaxGap)
-			{
-				Result.back().Last = I;
-			}
-			else
-			{
-				Result.push_back({ I, I });
+				const int Edge = (Contact.Last - Contact.First) / 4;
+				for (int I = Contact.First + Edge; I <= Contact.Last - Edge; ++I)
+				{
+					const FVec3& T = Travel[size_t(I)];
+					const FVec3 V = VelocityAt(Foot, I, FramesPerSecond);
+					if (Length(T) > 50.0)
+					{
+						Shares.push_back((V.X * T.X + V.Y * T.Y) / (T.X * T.X + T.Y * T.Y));
+					}
+				}
 			}
 		}
-		Result.erase(std::remove_if(Result.begin(), Result.end(), [&Options](const FContact& C) { return C.Last - C.First + 1 < Options.MinFrames; }), Result.end());
+		if (!Shares.empty())
+		{
+			std::sort(Shares.begin(), Shares.end());
+			const double Measured = Shares[Shares.size() / 2];
+			for (FVec3& Drift : Result.Drift)
+			{
+				Drift = { Drift.X * Measured / Result.Slide, Drift.Y * Measured / Result.Slide, 0.0 };
+			}
+			Result.Slide = Measured;
+		}
 		return Result;
 	}
 
