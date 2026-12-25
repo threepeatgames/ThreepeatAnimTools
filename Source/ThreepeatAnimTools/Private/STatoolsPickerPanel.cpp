@@ -888,7 +888,8 @@ void STatoolsPickerPanel::MirrorSelection()
 	const UControlRig* Rig = CurrentRig.Rig.Get();
 	const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
 	TArray<FName> Mirrored;
-	for (const FName& Control : CurrentSelection)
+	// Asks the rig: CurrentSelection is refreshed by a timer, so it can be old right after a click.
+	for (const FName& Control : Rig ? Rig->CurrentControlSelection() : TArray<FName>())
 	{
 		// Unreal selects a control's channels along with it, so they follow by themselves.
 		const FRigControlElement* Element = Hierarchy ? Hierarchy->Find<FRigControlElement>(FRigElementKey(Control, ERigElementType::Control)) : nullptr;

@@ -157,9 +157,23 @@ namespace TatoolsPrivate
 	/** Helper bones clutter the drawing and are not something an animator thinks in. */
 	static bool IsHelperBone(const FString& Name)
 	{
-		return Name.StartsWith(TEXT("ik_")) || Name.Contains(TEXT("twist")) || Name.Contains(TEXT("correct"))
-			|| Name.Contains(TEXT("weapon")) || Name.Contains(TEXT("facial")) || Name.Contains(TEXT("_bck")) || Name.Contains(TEXT("_fwd"))
-			|| Name.Contains(TEXT("_half")) || Name.Contains(TEXT("bulge")) || Name.Contains(TEXT("slide"));
+		if (Name.StartsWith(TEXT("ik_")) || Name == TEXT("interaction") || Name == TEXT("center_of_mass"))
+		{
+			return true;
+		}
+		// The second and third row are the muscle and knuckle bones of a MetaHuman.
+		static const TCHAR* const Parts[] = {
+			TEXT("twist"), TEXT("correct"), TEXT("weapon"), TEXT("facial"), TEXT("_bck"), TEXT("_fwd"), TEXT("_half"), TEXT("bulge"), TEXT("slide"),
+			TEXT("_in_"), TEXT("_out_"), TEXT("_inn_"), TEXT("_inner"), TEXT("_outer"), TEXT("_side_"), TEXT("_knee"), TEXT("bicep"), TEXT("tricep"),
+			TEXT("_scap"), TEXT("_pec_"), TEXT("latissimus"), TEXT("_palm"), TEXT("_mcp"), TEXT("_pip"), TEXT("_dip") };
+		for (const TCHAR* Part : Parts)
+		{
+			if (Name.Contains(Part))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static void DrawSkeleton(TArray<FColor>& Pixels, const FView& View, const FReferenceSkeleton& Skeleton)
@@ -195,24 +209,33 @@ namespace TatoolsPrivate
 		}
 	}
 
+	/** The meshes that make up the character. Separate heads and clothes share the body's space. */
+	static TArray<const USkeletalMeshComponent*> GetParts(const FRigInfo& Rig)
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> All;
+		if (const AActor* Actor = Rig.GetActor())
+		{
+			Actor->GetComponents(All);
+		}
+		All.AddUnique(Rig.Mesh.Get());
+		TArray<const USkeletalMeshComponent*> Result;
+		for (const USkeletalMeshComponent* Part : All)
+		{
+			if (Part && Part->GetSkeletalMeshAsset() && (Part == Rig.Mesh.Get() || Part->IsVisible()))
+			{
+				Result.Add(Part);
+			}
+		}
+		return Result;
+	}
+
 	static bool RenderCharacter(const FRigInfo& Rig, const FView& View, TArray<FColor>& OutPixels, FString& OutError)
 	{
 		// A private scene: nothing in the level changes, and level lighting and set dressing stay out of the picture.
 		FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false));
 
-		TInlineComponentArray<USkeletalMeshComponent*> Parts;
-		if (const AActor* Actor = Rig.GetActor())
+		for (const USkeletalMeshComponent* Part : GetParts(Rig))
 		{
-			Actor->GetComponents(Parts);
-		}
-		Parts.AddUnique(Rig.Mesh.Get());
-		for (const USkeletalMeshComponent* Part : Parts)
-		{
-			// Separate heads and clothes share the body's space, so all parts go at the origin.
-			if (!Part || !Part->GetSkeletalMeshAsset() || (Part != Rig.Mesh.Get() && !Part->IsVisible()))
-			{
-				continue;
-			}
 			USkeletalMeshComponent* Copy = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			Copy->SetSkeletalMesh(Part->GetSkeletalMeshAsset());
 			for (int32 Material = 0; Material < Part->GetNumMaterials(); ++Material)
@@ -373,7 +396,12 @@ namespace TatoolsPrivate
 
 		const int32 Height = 1080;
 		const int32 Width = FMath::Clamp(FMath::RoundToInt32(Height * Result.BackgroundSize.X / FMath::Max(Result.BackgroundSize.Y, 1.0)), 256, 2048);
-		const FView View = MakeView(Mesh->GetBounds().GetBox(), Options.View, Width, Height);
+		FBox Bounds(ForceInit); // The body of a MetaHuman stops at the neck. Its head and clothes are other meshes.
+		for (const USkeletalMeshComponent* Part : GetParts(Rig))
+		{
+			Bounds += Part->GetSkeletalMeshAsset()->GetBounds().GetBox();
+		}
+		const FView View = MakeView(Bounds, Options.View, Width, Height);
 
 		TArray<FColor> Pixels;
 		if (!RenderCharacter(Rig, View, Pixels, OutError))
