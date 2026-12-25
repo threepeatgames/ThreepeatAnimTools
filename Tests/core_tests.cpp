@@ -332,6 +332,11 @@ static void TestFitContacts()
 			}
 		}
 	}
+	// The slide is measured, not rounded to the nearest guess, or the travel comes out too short.
+	for (const double Slide : { 0.27, 0.33, 0.41, 0.48 })
+	{
+		NEAR(FitContacts(MakeWalk(300.0, 300.0 * (1.0 - Slide)), 30.0, FContactOptions()).Slide, Slide, 0.01);
+	}
 	// A walk on the spot has no planted feet, and standing still has no slide.
 	const std::vector<std::vector<FVec3>> InPlace = MakeWalk(0.0, 300.0);
 	const FContactFit Fit = FitContacts(InPlace, 30.0, FContactOptions());
