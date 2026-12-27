@@ -12,6 +12,8 @@
 			"x": 967,
 			"y": 1130
 		},
+		"mainPageName": "Fingers",
+		"pagesBelow": 880,
 		"backgroundPosition": {
 			"x": 0,
 			"y": 0
@@ -2145,6 +2147,950 @@
 					"b": 0.02,
 					"a": 0.85
 				}
+			},
+			{
+				"label": "IKFK",
+				"kind": "Toggle",
+				"controls": [
+					"arm_r_fk_ik_switch"
+				],
+				"position": {
+					"x": 214,
+					"y": 361
+				},
+				"size": {
+					"x": 46,
+					"y": 24
+				},
+				"color": {
+					"r": 0.02,
+					"g": 0.3,
+					"b": 0.6,
+					"a": 1
+				}
+			},
+			{
+				"label": "IKFK",
+				"kind": "Toggle",
+				"controls": [
+					"arm_l_fk_ik_switch"
+				],
+				"position": {
+					"x": 692,
+					"y": 361
+				},
+				"size": {
+					"x": 46,
+					"y": 24
+				},
+				"color": {
+					"r": 0.02,
+					"g": 0.3,
+					"b": 0.6,
+					"a": 1
+				}
+			},
+			{
+				"label": "IKFK",
+				"kind": "Toggle",
+				"controls": [
+					"leg_r_fk_ik_switch"
+				],
+				"position": {
+					"x": 345,
+					"y": 453
+				},
+				"size": {
+					"x": 46,
+					"y": 24
+				},
+				"color": {
+					"r": 0.02,
+					"g": 0.3,
+					"b": 0.6,
+					"a": 1
+				}
+			},
+			{
+				"label": "IKFK",
+				"kind": "Toggle",
+				"controls": [
+					"leg_l_fk_ik_switch"
+				],
+				"position": {
+					"x": 569,
+					"y": 453
+				},
+				"size": {
+					"x": 46,
+					"y": 24
+				},
+				"color": {
+					"r": 0.02,
+					"g": 0.3,
+					"b": 0.6,
+					"a": 1
+				}
+			},
+			{
+				"label": "R Weapon",
+				"controls": [
+					"RightWeaponControl"
+				],
+				"position": {
+					"x": 150,
+					"y": 317
+				},
+				"size": {
+					"x": 100,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "L Weapon",
+				"controls": [
+					"LeftWeaponControl"
+				],
+				"position": {
+					"x": 756,
+					"y": 317
+				},
+				"size": {
+					"x": 100,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "Attach",
+				"controls": [
+					"Attach"
+				],
+				"position": {
+					"x": 461,
+					"y": 763
+				},
+				"size": {
+					"x": 80,
+					"y": 24
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_r_ctrl",
+					"bigtoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 347,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 347,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 347,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_01_r_ctrl",
+					"indextoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 315,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_01_r_ctrl",
+					"middletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 282,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_01_r_ctrl",
+					"ringtoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 250,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_01_r_ctrl",
+					"littletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 217,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_r_ctrl",
+					"indextoe_01_r_ctrl",
+					"middletoe_01_r_ctrl",
+					"ringtoe_01_r_ctrl",
+					"littletoe_01_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 946
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_02_r_ctrl",
+					"indextoe_02_r_ctrl",
+					"middletoe_02_r_ctrl",
+					"ringtoe_02_r_ctrl",
+					"littletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 184,
+					"y": 979
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "Right Toes",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_r_ctrl",
+					"bigtoe_02_r_ctrl",
+					"indextoe_01_r_ctrl",
+					"indextoe_02_r_ctrl",
+					"middletoe_01_r_ctrl",
+					"middletoe_02_r_ctrl",
+					"ringtoe_01_r_ctrl",
+					"ringtoe_02_r_ctrl",
+					"littletoe_01_r_ctrl",
+					"littletoe_02_r_ctrl"
+				],
+				"position": {
+					"x": 271,
+					"y": 1024
+				},
+				"size": {
+					"x": 135,
+					"y": 32
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_l_ctrl",
+					"bigtoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 467,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 467,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 467,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_01_l_ctrl",
+					"indextoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"indextoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 499,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_01_l_ctrl",
+					"middletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"middletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 532,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_01_l_ctrl",
+					"ringtoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"ringtoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 564,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_01_l_ctrl",
+					"littletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 913
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 946
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"littletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 597,
+					"y": 979
+				},
+				"size": {
+					"x": 24,
+					"y": 24
+				},
+				"color": {
+					"r": 0.05,
+					"g": 0.4,
+					"b": 0.8,
+					"a": 0.9
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_l_ctrl",
+					"indextoe_01_l_ctrl",
+					"middletoe_01_l_ctrl",
+					"ringtoe_01_l_ctrl",
+					"littletoe_01_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 946
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_02_l_ctrl",
+					"indextoe_02_l_ctrl",
+					"middletoe_02_l_ctrl",
+					"ringtoe_02_l_ctrl",
+					"littletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 630,
+					"y": 979
+				},
+				"size": {
+					"x": 26,
+					"y": 26
+				},
+				"color": {
+					"r": 0.12,
+					"g": 0.3,
+					"b": 0.17,
+					"a": 0.95
+				}
+			},
+			{
+				"label": "Left Toes",
+				"page": "Toes",
+				"controls": [
+					"bigtoe_01_l_ctrl",
+					"bigtoe_02_l_ctrl",
+					"indextoe_01_l_ctrl",
+					"indextoe_02_l_ctrl",
+					"middletoe_01_l_ctrl",
+					"middletoe_02_l_ctrl",
+					"ringtoe_01_l_ctrl",
+					"ringtoe_02_l_ctrl",
+					"littletoe_01_l_ctrl",
+					"littletoe_02_l_ctrl"
+				],
+				"position": {
+					"x": 542,
+					"y": 1024
+				},
+				"size": {
+					"x": 135,
+					"y": 32
+				},
+				"color": {
+					"r": 0.8,
+					"g": 0.3,
+					"b": 0.02,
+					"a": 0.85
+				}
 			}
 		],
 		"selectionSets": [
@@ -2161,9 +3107,9 @@
 					"hand_r_fk_ctrl"
 				],
 				"color": {
-					"r": 0.2,
-					"g": 0.12,
-					"b": 0.4,
+					"r": 0.11,
+					"g": 0.08,
+					"b": 0.3,
 					"a": 1
 				}
 			},
@@ -2177,14 +3123,14 @@
 					"spine_03_ctrl"
 				],
 				"color": {
-					"r": 0.45,
-					"g": 0.12,
-					"b": 0.14,
+					"r": 0.3,
+					"g": 0.09,
+					"b": 0.12,
 					"a": 1
 				}
 			},
 			{
-				"name": "IK hands + feet",
+				"name": "Hands+Feet",
 				"controls": [
 					"hand_l_ik_ctrl",
 					"hand_r_ik_ctrl",
@@ -2192,25 +3138,9 @@
 					"foot_r_ik_ctrl"
 				],
 				"color": {
-					"r": 0.1,
-					"g": 0.2,
-					"b": 0.4,
-					"a": 1
-				}
-			},
-			{
-				"name": "Body + IK",
-				"controls": [
-					"body_ctrl",
-					"hand_l_ik_ctrl",
-					"hand_r_ik_ctrl",
-					"foot_l_ik_ctrl",
-					"foot_r_ik_ctrl"
-				],
-				"color": {
-					"r": 0.35,
-					"g": 0.25,
-					"b": 0,
+					"r": 0.07,
+					"g": 0.15,
+					"b": 0.3,
 					"a": 1
 				}
 			},
@@ -2260,6 +3190,42 @@
 					"r": 0.05,
 					"g": 0.3,
 					"b": 0.5,
+					"a": 1
+				}
+			},
+			{
+				"name": "Body + IK Feet",
+				"controls": [
+					"body_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl",
+					"leg_l_pv_ik_ctrl",
+					"leg_r_pv_ik_ctrl"
+				],
+				"color": {
+					"r": 0.3,
+					"g": 0.17,
+					"b": 0.0,
+					"a": 1
+				}
+			},
+			{
+				"name": "Body + IK Hands/Feet",
+				"controls": [
+					"body_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl",
+					"leg_l_pv_ik_ctrl",
+					"leg_r_pv_ik_ctrl",
+					"hand_l_ik_ctrl",
+					"hand_r_ik_ctrl",
+					"arm_l_pv_ik_ctrl",
+					"arm_r_pv_ik_ctrl"
+				],
+				"color": {
+					"r": 0.3,
+					"g": 0.17,
+					"b": 0.0,
 					"a": 1
 				}
 			}

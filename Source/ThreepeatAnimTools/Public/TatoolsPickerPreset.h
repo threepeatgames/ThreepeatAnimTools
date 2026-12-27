@@ -104,6 +104,14 @@ struct THREEPEATANIMTOOLS_API FTatoolsPickerPreset : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Layout")
 	FVector2D CanvasSize = FVector2D(1000.0, 1200.0);
 
+	/** Name of the main page in the Show Controls list, for example Fingers. Leave empty for Main. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Layout")
+	FString MainPageName;
+
+	/** Other pages replace only the part of the main page below this height, so the body stays in view. 0 replaces all of it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Layout", meta = (ClampMin = "0"))
+	float PagesBelow = 0.f;
+
 	/** Where the background picture goes on the canvas. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Layout")
 	FVector2D BackgroundPosition = FVector2D::ZeroVector;

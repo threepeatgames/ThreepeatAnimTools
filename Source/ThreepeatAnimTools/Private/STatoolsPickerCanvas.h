@@ -44,7 +44,7 @@ public:
 	void SetPreset(const TSharedPtr<FTatoolsPickerPreset>& InPreset);
 	void SetEditMode(bool bEnabled);
 
-	/** Shows the buttons of one page. An empty name is the main page, the only one with the background. */
+	/** Shows the buttons of one page. An empty name is the main page. The others can keep its upper part, see PagesBelow. */
 	void SetPage(const FString& InPage);
 	const FString& GetPage() const { return Page; }
 
@@ -72,7 +72,10 @@ private:
 	/** Fits the canvas into the widget, centered. Returns pixels per canvas unit. */
 	double GetFit(const FGeometry& Geometry, FVector2D& OutOffset) const;
 	FVector2D ToCanvas(const FGeometry& Geometry, const FVector2D& ScreenPosition) const;
-	bool IsShown(const FTatoolsPickerButton& Button) const { return Button.Page == Page; }
+	bool IsShown(const FTatoolsPickerButton& Button) const
+	{
+		return Button.Page == Page || (Button.Page.IsEmpty() && Preset->PagesBelow > 0.f && Button.Position.Y < Preset->PagesBelow);
+	}
 	/** Value of the first of the button's controls that has one. */
 	float GetValue(const FTatoolsPickerButton& Button) const;
 	/** Value that a slider has at a place on the canvas. */

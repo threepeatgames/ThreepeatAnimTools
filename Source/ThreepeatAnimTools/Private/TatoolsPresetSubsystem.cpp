@@ -494,7 +494,19 @@ int32 UTatoolsPresetSubsystem::ScorePreset(const FTatoolsPickerPreset& Preset, c
 	}
 	if (Preset.bMatchByControls && RigControls.Num() > 0)
 	{
-		const TSet<FName> Wanted = Preset.GetButtonControls();
+		// Extra pages and switches are often for parts that only some rigs have, such as toes.
+		TSet<FName> Wanted;
+		for (const FTatoolsPickerButton& Button : Preset.Buttons)
+		{
+			if (Button.Page.IsEmpty() && Button.Kind == ETatoolsButtonKind::Select)
+			{
+				Wanted.Append(Button.Controls);
+			}
+		}
+		if (Wanted.Num() == 0)
+		{
+			Wanted = Preset.GetButtonControls();
+		}
 		const int32 Found = Wanted.Intersect(RigControls).Num();
 		// Five controls keeps a nearly empty preset from fitting everything.
 		if (Found >= 5 && Found >= FMath::CeilToInt32(Wanted.Num() * 0.9f))

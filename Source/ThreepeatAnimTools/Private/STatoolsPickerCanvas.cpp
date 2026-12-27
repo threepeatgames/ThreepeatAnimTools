@@ -240,7 +240,7 @@ int32 STatoolsPickerCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& All
 	{
 		return LayerId;
 	}
-	if (BackgroundTexture.IsValid() && Page.IsEmpty())
+	if (BackgroundTexture.IsValid() && (Page.IsEmpty() || Preset->PagesBelow > 0.f))
 	{
 		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId, MakeRect(Preset->BackgroundPosition, Preset->BackgroundSize), &BackgroundBrush, ESlateDrawEffect::None, FLinearColor::White);
 	}

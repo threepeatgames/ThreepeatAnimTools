@@ -14,6 +14,10 @@
 #include "Widgets/SCompoundWidget.h"
 
 class IStructureDetailsView;
+class SBox;
+class SCanvas;
+class SSplitter;
+class SVerticalBox;
 class SWrapBox;
 struct FPropertyChangedEvent;
 
@@ -34,6 +38,16 @@ private:
 	TSharedRef<SWidget> MakeFileMenu();
 	TSharedRef<SWidget> MakeBackgroundMenu();
 	TSharedRef<SWidget> MakeEditPanel();
+	/** The character with the helper buttons around it, where the classic picker has them. */
+	TSharedRef<SWidget> MakePicker();
+	void AddHelpers(SCanvas& Frame);
+	TSharedRef<SWidget> MakeHelperButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
+	TSharedRef<SWidget> MakePageMenu();
+	FText GetPageLabel(const FString& Page) const;
+	void SetEditMode(bool bOn);
+	/** Gives the helpers columns of their own when buttons of the preset are in their places. */
+	void UpdateHelperLayout();
+	TSharedRef<SWidget> MakeRigMenu();
 	TSharedRef<SWidget> MakeLoopPanel();
 	TSharedRef<SWidget> MakeInsertPanel();
 	TSharedRef<SWidget> MakePosePanel();
@@ -42,7 +56,6 @@ private:
 	TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
 	TSharedRef<IStructureDetailsView> MakeDetails(const TSharedRef<FStructOnScope>& Data);
 	void RebuildSelectionSets();
-	void RebuildPages();
 	void RebuildPoses();
 
 	// Rig
@@ -54,6 +67,20 @@ private:
 	void SavePose();
 	void ProcessClips();
 	FText GetStatusText() const;
+
+	// Helpers of the classic picker, in STatoolsPickerHelpers.cpp
+	void ChooseRig(const TatoolsPrivate::FRigInfo& Info);
+	void SelectRigActor();
+	void SelectWholeRig(bool bWithRoot);
+	TArray<FName> GetSelectedControls() const;
+	void OnSelectionSetClicked(int32 Index);
+	void RenameSelectionSet(int32 Index, const FString& Name);
+	void AddSelectionSet();
+	/** Shots and levels kept on buttons, saved for this user and project. */
+	static TArray<FString> LoadFavorites(bool bLevels);
+	void RebuildFavorites(bool bLevels);
+	void OnFavoriteClicked(bool bLevels, int32 Index);
+	void OpenFavorite(bool bLevels, const FString& Path);
 
 	// Preset
 	void ReloadFromSubsystem();
@@ -84,11 +111,24 @@ private:
 
 	TatoolsPrivate::FRigInfo CurrentRig;
 	bool bHadRig = false;
+	/** The rig last picked from the list of characters. */
+	TatoolsPrivate::FRigInfo ChosenRig;
 	TArray<FName> CurrentSelection;
 	TatoolsPrivate::FSnapshotOptions SnapshotOptions;
 
 	TSharedPtr<STatoolsPickerCanvas> Canvas;
-	TSharedPtr<SWrapBox> SelectionSetBox;
+	TSharedPtr<SSplitter> Splitter;
+	TSharedPtr<SVerticalBox> SelectionSetBox;
+	/** Sets with names too long for half a row, under All, Body and Mirror. */
+	TSharedPtr<SVerticalBox> LongSetBox;
+	TSharedPtr<SVerticalBox> SequenceBox;
+	TSharedPtr<SVerticalBox> LevelBox;
+	/** False: the preset leaves room around the character, as the classic picker does. */
+	bool bHelperColumns = false;
+	/** The selection set whose name is being typed. */
+	int32 RenamingSet = INDEX_NONE;
+	/** The set buttons are made again once the mouse button is up. */
+	bool bSetsWaitForMouse = false;
 	TSharedPtr<IStructureDetailsView> ButtonDetails;
 	TSharedPtr<IStructureDetailsView> PresetDetails;
 	TSharedPtr<FStructOnScope> ButtonData;
@@ -106,7 +146,6 @@ private:
 	};
 	TArray<TSharedRef<FPoseTile>> PoseTiles;
 	TSharedPtr<SWrapBox> PoseBox;
-	TSharedPtr<SWrapBox> PageBox;
 	FTatoolsPose CopiedPose;
 	FString PoseName;
 	TSharedPtr<FStructOnScope> FootData;
