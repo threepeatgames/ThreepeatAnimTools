@@ -329,20 +329,14 @@ namespace TatoolsLoop
 	void FPolishSession::Compute(const FTatoolsPolishSettings& Settings)
 	{
 		Report = FPolishReport();
-		TSet<int32> WindUps, WithoutHold;
+		// Per frame where something leaves: how many controls have a hold there, less how many do not.
+		TMap<int32, int32> HoldsByStart;
 		for (FControl& Control : Controls)
 		{
 			Control.Result = Control.Path;
 			for (const FPolishMove& Move : Control.Moves)
 			{
-				if (CanAnticipate(Move))
-				{
-					WindUps.Add(Move.Start);
-				}
-				else
-				{
-					WithoutHold.Add(Move.Start);
-				}
+				HoldsByStart.FindOrAdd(Move.Start) += CanAnticipate(Move) ? 1 : -1;
 				AddAnticipation(Control.Result, Control.Path, Move, Settings.Anticipation, Settings.AnticipationTime * FramesPerSecond);
 
 				if (Settings.Arcs <= 0.f || Control.Up.empty() || GetLocationDistance(Control.Path, Move) <= 2.0)
@@ -379,8 +373,11 @@ namespace TatoolsLoop
 				++Report.NumTrailing;
 			}
 		}
-		Report.NumWindUps = WindUps.Num();
-		Report.NumWithoutHold = WithoutHold.Difference(WindUps).Num();
+		// A finger that happens to be still does not make it a move with a wind-up when the body has none.
+		for (const TPair<int32, int32>& Move : HoldsByStart)
+		{
+			++(Move.Value >= 0 ? Report.NumWindUps : Report.NumWithoutHold);
+		}
 	}
 
 	bool FPolishSession::Apply(const FTatoolsPolishSettings& Settings)

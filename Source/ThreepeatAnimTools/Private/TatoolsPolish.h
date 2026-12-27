@@ -20,7 +20,7 @@ namespace TatoolsLoop
 	struct FPolishReport
 	{
 		int32 NumControls = 0;
-		/** Frames on which some part of the character winds up, and on which it has no hold to do that in. */
+		/** Frames on which most of what moves off winds up, and on which most of it has no hold to do that in. */
 		int32 NumWindUps = 0;
 		int32 NumWithoutHold = 0;
 		int32 NumArcs = 0;
