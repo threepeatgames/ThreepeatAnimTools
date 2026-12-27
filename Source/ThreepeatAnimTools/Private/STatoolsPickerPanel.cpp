@@ -843,13 +843,13 @@ void STatoolsPickerPanel::SelectControls(const TArray<FName>& Controls, ETatools
 	Rig->Modify();
 	if (Mode == ETatoolsSelectMode::Replace)
 	{
-		Rig->ClearControlSelection();
+		Rig->ClearControlSelection(true); // True: can be undone.
 	}
 	for (const FName& Control : Controls)
 	{
 		if (Hierarchy->Contains(FRigElementKey(Control, ERigElementType::Control)))
 		{
-			Rig->SelectControl(Control, Mode != ETatoolsSelectMode::Remove);
+			Rig->SelectControl(Control, Mode != ETatoolsSelectMode::Remove, true);
 		}
 	}
 }

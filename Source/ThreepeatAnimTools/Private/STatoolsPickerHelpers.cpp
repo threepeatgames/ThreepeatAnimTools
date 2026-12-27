@@ -164,13 +164,17 @@ void STatoolsPickerPanel::SelectRigActor()
 {
 	if (AActor* Actor = CurrentRig.GetActor())
 	{
+		const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
+		if (Sequencer.IsValid())
+		{
+			// Before the actor, because emptying Sequencer's selection deselects the actor too.
+			Sequencer->EmptySelection();
+		}
 		GEditor->SelectNone(false, true);
 		GEditor->SelectActor(Actor, true, true);
-		// After the actor, because Sequencer follows what is selected in the level.
-		const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
 		if (Sequencer.IsValid() && CurrentRig.Track.IsValid())
 		{
-			Sequencer->EmptySelection();
+			// After the actor, because Sequencer follows what is selected in the level.
 			Sequencer->SelectTrack(CurrentRig.Track.Get());
 		}
 	}
@@ -192,9 +196,8 @@ void STatoolsPickerPanel::SelectWholeRig(bool bWithRoot)
 	TArray<FName> Controls;
 	for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Control))
 	{
-		// Unreal selects a control's channels along with it, so they follow by themselves.
-		const FRigControlElement* Element = Hierarchy->Find<FRigControlElement>(Key);
-		if (Element && !Element->IsAnimationChannel() && (bWithRoot || !RootControls.Contains(TatoolsPrivate::WithoutModule(Key.Name))))
+		// With channels, as in the classic picker. Body has to keep the IK/FK switches, which are channels of body offset.
+		if (bWithRoot || !RootControls.Contains(TatoolsPrivate::WithoutModule(Key.Name)))
 		{
 			Controls.Add(Key.Name);
 		}
