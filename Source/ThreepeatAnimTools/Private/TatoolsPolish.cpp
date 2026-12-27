@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "TatoolsPolish.h"
+#include "ThreepeatAnimTools.h"
 
 #include "Algo/BinarySearch.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -260,7 +261,8 @@ namespace TatoolsLoop
 				const int32 Elbow = Body.Bones[Bone].Parent;
 				const int32 Shoulder = Elbow > 0 ? Body.Bones[Elbow].Parent : INDEX_NONE;
 				const TArray<FTransform>* ShoulderPath = nullptr;
-				if (Shoulder > 0 && RigInfo.Mesh.IsValid())
+				// An elbow target or a prop is near a bone, not on it. It does not hang on that joint.
+				if (Shoulder > 0 && Distance < 5.0 && RigInfo.Mesh.IsValid())
 				{
 					ShoulderPath = PivotPaths.Find(Shoulder);
 					if (!ShoulderPath)
@@ -360,7 +362,11 @@ namespace TatoolsLoop
 					}
 					Size = AddBow(Control.Result, Control.Path, Move, Way, Settings.Arcs);
 				}
-				Report.NumArcs += Size > 0.1 ? 1 : 0;
+				if (Size > 0.1)
+				{
+					++Report.NumArcs;
+					UE_LOG(LogTatools, Verbose, TEXT("Arc: %s bends %.1f cm between frames %d and %d of the range."), *Control.Name.ToString(), Size, Move.Start, Move.End);
+				}
 				Report.LargestArc = FMath::Max(Report.LargestArc, Size);
 			}
 			const double Delay = Settings.Overlap * FramesPerSecond * Control.Reach;
