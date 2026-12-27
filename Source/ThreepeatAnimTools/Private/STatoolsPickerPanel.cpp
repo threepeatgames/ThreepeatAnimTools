@@ -117,7 +117,7 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SSplitter).Orientation(Orient_Vertical)
-			+ SSplitter::Slot().Value(0.6f)
+			+ SSplitter::Slot().Value(0.5f)
 			[
 				SAssignNew(Canvas, STatoolsPickerCanvas)
 				.OnSelectControls(this, &STatoolsPickerPanel::SelectControls)
@@ -127,7 +127,7 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 				.OnUndo(this, &STatoolsPickerPanel::Undo)
 				.OnPickedButtonsChanged(this, &STatoolsPickerPanel::OnPickedButtonsChanged)
 			]
-			+ SSplitter::Slot().Value(0.4f)
+			+ SSplitter::Slot().Value(0.5f)
 			[
 				SNew(SScrollBox)
 				+ SScrollBox::Slot().Padding(6.f)
@@ -883,13 +883,14 @@ void STatoolsPickerPanel::SetControlValues(const TArray<FName>& Controls, float 
 			SliderTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetValue", "Set Control Value"));
 			Rig->Modify();
 		}
-		// The rig tells Sequencer about the change, so Auto Key works as it does for any other control.
+		// The rig tells Sequencer about the change, so Auto Key works for sliders as it does for any other control.
 		for (const FName& Control : Controls)
 		{
 			switch (TatoolsPanel::GetControlType(*Hierarchy, FRigElementKey(Control, ERigElementType::Control)))
 			{
 			case ERigControlType::Bool:
-				Rig->SetControlValue<bool>(Control, Value > 0.5f);
+				// Switches are keyed at once, as in the classic picker. Without a key, a switch that has keys flips back.
+				Rig->SetControlValue<bool>(Control, Value > 0.5f, true, FRigControlModifiedContext(EControlRigSetKey::Always));
 				break;
 			case ERigControlType::Integer:
 				Rig->SetControlValue<int32>(Control, FMath::RoundToInt32(Value));

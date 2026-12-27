@@ -60,6 +60,7 @@ private:
 	// Helpers of the classic picker, in STatoolsPickerHelpers.cpp
 	void ChooseRig(const TatoolsPrivate::FRigInfo& Info);
 	void SelectRigActor();
+	void SelectWholeRig(bool bWithRoot);
 	TArray<FName> GetSelectedControls() const;
 	void OnSelectionSetClicked(int32 Index);
 	void RenameSelectionSet(int32 Index, const FString& Name);
@@ -110,6 +111,8 @@ private:
 	TSharedPtr<SWrapBox> LevelBox;
 	/** The selection set whose name is being typed. */
 	int32 RenamingSet = INDEX_NONE;
+	/** The set buttons are made again once the mouse button is up. */
+	bool bSetsWaitForMouse = false;
 	TSharedPtr<IStructureDetailsView> ButtonDetails;
 	TSharedPtr<IStructureDetailsView> PresetDetails;
 	TSharedPtr<FStructOnScope> ButtonData;

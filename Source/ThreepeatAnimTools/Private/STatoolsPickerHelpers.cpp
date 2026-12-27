@@ -13,10 +13,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
+#include "ISequencer.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
+#include "Rigs/RigHierarchy.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -73,22 +76,10 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeHelpers()
 	};
 
 	const TSharedRef<SWrapBox> Select = AddRow(LOCTEXT("SelectRow", "Select"));
-	Add(Select, LOCTEXT("SelectAll", "All"), LOCTEXT("SelectAllTip", "Select every control that has a button."),
-		[this]()
-		{
-			TSet<FName> Controls;
-			for (const FTatoolsPickerButton& Button : Working->Buttons)
-			{
-				// Switches and sliders are for changing values. Selecting them would only get them keyed by accident.
-				if (Button.Kind == ETatoolsButtonKind::Select)
-				{
-					Controls.Append(Button.Controls);
-				}
-			}
-			SelectControls(Controls.Array(), ETatoolsSelectMode::Replace);
-		});
+	Add(Select, LOCTEXT("SelectAll", "All"), LOCTEXT("SelectAllTip", "Select every control of the rig."), [this]() { SelectWholeRig(true); });
+	Add(Select, LOCTEXT("SelectBody", "Body"), LOCTEXT("SelectBodyTip", "Select every control except root, global and body offset."), [this]() { SelectWholeRig(false); });
 	Add(Select, LOCTEXT("Mirror", "Mirror"), LOCTEXT("MirrorTip", "Select the same controls on the other side."), [this]() { MirrorSelection(); });
-	Add(Select, LOCTEXT("SelectRig", "Select rig"), LOCTEXT("SelectRigTip", "Select this character in the level."), [this]() { SelectRigActor(); });
+	Add(Select, LOCTEXT("SelectRig", "Select rig"), LOCTEXT("SelectRigTip", "Select this character in the level, and its Control Rig track in Sequencer."), [this]() { SelectRigActor(); });
 
 	const TSharedRef<SWrapBox> Pose = AddRow(LOCTEXT("PoseRow", "Pose"));
 	AddPose(Pose, LOCTEXT("CopyPose", "Copy"), LOCTEXT("CopyPoseTip", "Copy the pose. With controls selected, only those are copied."),
@@ -175,11 +166,40 @@ void STatoolsPickerPanel::SelectRigActor()
 	{
 		GEditor->SelectNone(false, true);
 		GEditor->SelectActor(Actor, true, true);
+		// After the actor, because Sequencer follows what is selected in the level.
+		const TSharedPtr<ISequencer> Sequencer = TatoolsPrivate::GetActiveSequencer();
+		if (Sequencer.IsValid() && CurrentRig.Track.IsValid())
+		{
+			Sequencer->EmptySelection();
+			Sequencer->SelectTrack(CurrentRig.Track.Get());
+		}
 	}
 	else
 	{
 		Notify(LOCTEXT("NoCharacter", "Open a Level Sequence with a Control Rig character first.").ToString(), false);
 	}
+}
+
+void STatoolsPickerPanel::SelectWholeRig(bool bWithRoot)
+{
+	const UControlRig* Rig = CurrentRig.Rig.Get();
+	const URigHierarchy* Hierarchy = Rig ? Rig->GetHierarchy() : nullptr;
+	if (!Hierarchy)
+	{
+		return;
+	}
+	static const TSet<FName> RootControls = { TEXT("root_ctrl"), TEXT("global_ctrl"), TEXT("body_offset_ctrl") };
+	TArray<FName> Controls;
+	for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Control))
+	{
+		// Unreal selects a control's channels along with it, so they follow by themselves.
+		const FRigControlElement* Element = Hierarchy->Find<FRigControlElement>(Key);
+		if (Element && !Element->IsAnimationChannel() && (bWithRoot || !RootControls.Contains(TatoolsPrivate::WithoutModule(Key.Name))))
+		{
+			Controls.Add(Key.Name);
+		}
+	}
+	SelectControls(Controls, ETatoolsSelectMode::Replace);
 }
 
 // -------------------------------------------------------------------------------- Selection sets
@@ -193,6 +213,27 @@ TArray<FName> STatoolsPickerPanel::GetSelectedControls() const
 
 void STatoolsPickerPanel::RebuildSelectionSets()
 {
+	if (bSetsWaitForMouse)
+	{
+		return;
+	}
+	auto IsMouseDown = []() { return FSlateApplication::Get().GetPressedMouseButtons().Num() > 0; };
+	if (IsMouseDown())
+	{
+		// Clicking a set ends the typing of a name. New buttons now would take away the one being clicked.
+		bSetsWaitForMouse = true;
+		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(this, [this, IsMouseDown](double, float)
+		{
+			if (IsMouseDown())
+			{
+				return EActiveTimerReturnType::Continue;
+			}
+			bSetsWaitForMouse = false;
+			RebuildSelectionSets();
+			return EActiveTimerReturnType::Stop;
+		}));
+		return;
+	}
 	SelectionSetBox->ClearChildren();
 	for (int32 Index = 0; Index < Working->SelectionSets.Num(); ++Index)
 	{

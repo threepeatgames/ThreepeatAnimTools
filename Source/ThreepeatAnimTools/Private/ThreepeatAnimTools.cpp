@@ -117,6 +117,7 @@ void FThreepeatAnimToolsModule::StartupModule()
 	{
 		return;
 	}
+	FTabManager::RegisterDefaultTabWindowSize(TatoolsModule::PresetPickerTab, FVector2D(700.0, 1000.0)); // Tall enough to show the helpers.
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TatoolsModule::PresetPickerTab, FOnSpawnTab::CreateStatic(&TatoolsModule::SpawnPresetPicker))
 		.SetDisplayName(LOCTEXT("PresetPickerTab", "Tatools Preset Picker"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
