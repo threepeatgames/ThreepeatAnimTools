@@ -8,6 +8,9 @@ DerivedDataCache/
 # Output of Scripts/Package.ps1
 Build/
 
+# The classic picker's saved selection sets and shots. Made from Resources/ClassicPicker when missing.
+/Content/Picker/DataAssets/DT_ThreepeatPicker2.uasset
+
 # Editor / OS clutter
 .vs/
 .vscode/

@@ -5,6 +5,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 
 ## [2.1.0] - Unreleased
 
+**Updating from 2.0.1 or older by hand?** The classic picker keeps your selection sets and shot buttons in `Content/Picker/DataAssets/DT_ThreepeatPicker2.uasset` inside the plugin. If you delete the old plugin folder, copy that file first and put it back in the same place. Unzipping over the old folder keeps it. From 2.1.0 on, updates keep them by themselves.
+
 ### Added
 - **Tatools Preset Picker** (Tools > Tatools): a new picker with one preset per kind of character.
   - Edit layout mode: move, add, recolor and delete buttons and selection sets, with undo.
@@ -42,6 +44,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - The build no longer uses the LevelSequenceEditor module's private headers, which makes new engine versions less likely to break it.
 
 ### Fixed
+- Updating Tatools no longer erases the selection sets and shot buttons saved with the classic picker. Your project keeps a copy in `Config/Tatools/ClassicPicker`.
 - The plugin now turns on the plugins the picker depends on (Control Rig, Sequencer Scripting, Python, Editor Scripting Utilities). Without them the classic picker could fail to load.
 - Every finger control can be selected in the new picker, including `middle_01_r_ctrl` (#12). In the classic picker, `middle_01_r_ctrl` and `indextoe_02_r_ctrl` select their control again.
 - Picker buttons (Align to Key, Shift Keys) no longer change the default settings shown in the Curve Editor's filter panel.

@@ -6,3 +6,4 @@
 *.umap    binary
 *.png     binary
 *.jpg     binary
+*.default binary
