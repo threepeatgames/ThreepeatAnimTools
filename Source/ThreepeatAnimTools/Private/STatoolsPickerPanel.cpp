@@ -117,7 +117,7 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SSplitter).Orientation(Orient_Vertical)
-			+ SSplitter::Slot().Value(0.68f)
+			+ SSplitter::Slot().Value(0.6f)
 			[
 				SAssignNew(Canvas, STatoolsPickerCanvas)
 				.OnSelectControls(this, &STatoolsPickerPanel::SelectControls)
@@ -127,7 +127,7 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 				.OnUndo(this, &STatoolsPickerPanel::Undo)
 				.OnPickedButtonsChanged(this, &STatoolsPickerPanel::OnPickedButtonsChanged)
 			]
-			+ SSplitter::Slot().Value(0.32f)
+			+ SSplitter::Slot().Value(0.4f)
 			[
 				SNew(SScrollBox)
 				+ SScrollBox::Slot().Padding(6.f)
@@ -137,6 +137,10 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 				+ SScrollBox::Slot()
 				[
 					MakeEditPanel()
+				]
+				+ SScrollBox::Slot()
+				[
+					MakeHelpers()
 				]
 				+ SScrollBox::Slot()
 				[
@@ -210,6 +214,16 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeToolbar()
 		+ SWrapBox::Slot().VAlign(VAlign_Center)
 		[
 			SNew(SComboButton)
+			.ToolTipText(LOCTEXT("RigTip", "The character in use. Pick another one here, or select it in the level."))
+			.OnGetMenuContent(this, &STatoolsPickerPanel::MakeRigMenu)
+			.ButtonContent()
+			[
+				SNew(STextBlock).Text_Lambda([this]() { return CurrentRig.IsValid() ? FText::FromString(CurrentRig.GetLabel()) : LOCTEXT("NoCharacter", "No character"); })
+			]
+		]
+		+ SWrapBox::Slot().VAlign(VAlign_Center)
+		[
+			SNew(SComboButton)
 			.ToolTipText(LOCTEXT("PresetTip", "The preset in use. Picking one here is remembered for the current rig."))
 			.OnGetMenuContent(this, &STatoolsPickerPanel::MakePresetMenu)
 			.ButtonContent()
@@ -260,14 +274,6 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeToolbar()
 		+ SWrapBox::Slot().VAlign(VAlign_Center)
 		[
 			SNew(SComboButton).OnGetMenuContent(this, &STatoolsPickerPanel::MakeBackgroundMenu).ButtonContent()[ SNew(STextBlock).Text(LOCTEXT("Background", "Background")) ]
-		]
-		+ SWrapBox::Slot().VAlign(VAlign_Center)
-		[
-			MakeButton(LOCTEXT("SelectAll", "All"), LOCTEXT("SelectAllTip", "Select every control that has a button."), [this]() { SelectControls(Working->GetButtonControls().Array(), ETatoolsSelectMode::Replace); })
-		]
-		+ SWrapBox::Slot().VAlign(VAlign_Center)
-		[
-			MakeButton(LOCTEXT("Mirror", "Mirror"), LOCTEXT("MirrorTip", "Select the same controls on the other side."), [this]() { MirrorSelection(); })
 		];
 }
 
@@ -417,20 +423,7 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeEditPanel()
 			]
 			+ SWrapBox::Slot()
 			[
-				MakeButton(LOCTEXT("AddSet", "Add selection set"), LOCTEXT("AddSetTip", "New selection set for the controls selected on the rig. Rename it under Preset settings."), [this]()
-				{
-					if (CurrentSelection.Num() == 0)
-					{
-						Notify(LOCTEXT("MsgSelectSomeControlsOnTheRig", "Select some controls on the rig first.").ToString(), false);
-						return;
-					}
-					PushUndo();
-					FTatoolsSelectionSet& Set = Working->SelectionSets.AddDefaulted_GetRef();
-					Set.Name = FString::Printf(TEXT("Set %d"), Working->SelectionSets.Num());
-					Set.Controls = CurrentSelection;
-					Set.Color = FLinearColor::MakeFromHSV8(uint8(Working->SelectionSets.Num() * 47), 150, 130);
-					SaveWorking();
-				})
+				MakeButton(LOCTEXT("AddSet", "Add selection set"), LOCTEXT("AddSetTip", "New selection set for the controls selected on the rig. Alt+click the set to rename it."), [this]() { AddSelectionSet(); })
 			]
 			+ SWrapBox::Slot()
 			[
@@ -530,41 +523,12 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeInsertPanel()
 
 TSharedRef<SWidget> STatoolsPickerPanel::MakePosePanel()
 {
-	/** One button that calls a pose function and shows what it reports. */
-	auto Add = [this](const TSharedRef<SWrapBox>& Box, const FText& Label, const FText& ToolTip, TFunction<bool(FString&)> Action)
-	{
-		Box->AddSlot()
-		[
-			MakeButton(Label, ToolTip, [Action = MoveTemp(Action)]()
-			{
-				FString Message;
-				const bool bOk = Action(Message);
-				Notify(Message, bOk);
-			})
-		];
-	};
-	const TSharedRef<SWrapBox> Tools = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f));
-	Add(Tools, LOCTEXT("CopyPose", "Copy"), LOCTEXT("CopyPoseTip", "Copy the pose. With controls selected, only those are copied."),
-		[this](FString& Message) { return UTatoolsPoseLibrary::CopyPose(CopiedPose, Message); });
-	Add(Tools, LOCTEXT("PastePose", "Paste"), LOCTEXT("PastePoseTip", "Key the copied pose at the playhead. With controls selected, only those change."),
-		[this](FString& Message) { return UTatoolsPoseLibrary::PastePose(CopiedPose, false, Message); });
-	Add(Tools, LOCTEXT("PasteMirrored", "Paste mirrored"), LOCTEXT("PasteMirroredTip", "Key the copied pose with left and right swapped."),
-		[this](FString& Message) { return UTatoolsPoseLibrary::PastePose(CopiedPose, true, Message); });
-	Tools->AddSlot()[ MakeButton(LOCTEXT("MirrorPose", "Mirror pose"), LOCTEXT("MirrorPoseTip", "Swap left and right at the playhead."), [this]() { MirrorPose(); }) ];
-	Add(Tools, LOCTEXT("KeySelected", "Key selected"), LOCTEXT("KeySelectedTip", "Key the selected controls at the playhead."),
-		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(true, Message); });
-	Add(Tools, LOCTEXT("KeyAll", "Key whole rig"), LOCTEXT("KeyAllTip", "Key every control at the playhead."),
-		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(false, Message); });
-	Add(Tools, LOCTEXT("SwitchIKFK", "Switch IK/FK"), LOCTEXT("SwitchIKFKTip", "Switch the selected arm or leg between IK and FK at the playhead without changing the pose."),
-		[](FString& Message) { return UTatoolsPoseLibrary::SwitchIKFK(Message); });
-
 	return SNew(SExpandableArea).InitiallyCollapsed(true)
-		.HeaderContent()[ SNew(STextBlock).Text(LOCTEXT("Poses", "Poses and keys")) ]
+		.HeaderContent()[ SNew(STextBlock).Text(LOCTEXT("Poses", "Saved poses")) ]
 		.BodyContent()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(6.f)[ Tools ]
-			+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f)
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 6.f, 6.f, 0.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 4.f, 0.f)
@@ -796,27 +760,6 @@ void STatoolsPickerPanel::RebuildPages()
 	}
 }
 
-void STatoolsPickerPanel::RebuildSelectionSets()
-{
-	SelectionSetBox->ClearChildren();
-	for (const FTatoolsSelectionSet& Set : Working->SelectionSets)
-	{
-		SelectionSetBox->AddSlot()
-		[
-			SNew(SButton)
-			.Text(FText::FromString(Set.Name))
-			.ButtonColorAndOpacity(Set.Color)
-			.ToolTipText(LOCTEXT("SetTip", "Click to select. Shift adds, Ctrl removes."))
-			.OnClicked_Lambda([this, Controls = Set.Controls]()
-			{
-				const FModifierKeysState Keys = FSlateApplication::Get().GetModifierKeys();
-				SelectControls(Controls, Keys.IsShiftDown() ? ETatoolsSelectMode::Add : Keys.IsControlDown() ? ETatoolsSelectMode::Remove : ETatoolsSelectMode::Replace);
-				return FReply::Handled();
-			})
-		];
-	}
-}
-
 // --------------------------------------------------------------------------------------------- Rig
 
 EActiveTimerReturnType STatoolsPickerPanel::UpdateRig(double, float)
@@ -833,9 +776,23 @@ EActiveTimerReturnType STatoolsPickerPanel::UpdateRig(double, float)
 		{
 			NewRig = CurrentRig;
 		}
-		else if (Rigs.Num() == 1)
+		else if (Rigs.Num() == 1 || (Rigs.Num() > 1 && Subsystem.IsValid() && Subsystem->IsAutoSelectEnabled()))
 		{
 			NewRig = Rigs[0];
+		}
+	}
+	// A rig picked from the list stays in use on its character, which can have several, such as a body and a face.
+	if (ChosenRig.IsValid() && ChosenRig.Rig != NewRig.Rig)
+	{
+		const bool bControlsSelected = NewRig.IsValid() && NewRig.Rig->CurrentControlSelection().Num() > 0;
+		const bool bStillThere = Rigs.ContainsByPredicate([this](const FRigInfo& Info) { return Info.Rig == ChosenRig.Rig; });
+		if (!bControlsSelected && bStillThere && ChosenRig.GetActor() == NewRig.GetActor())
+		{
+			NewRig = ChosenRig;
+		}
+		else
+		{
+			ChosenRig = FRigInfo();
 		}
 	}
 
@@ -1032,6 +989,7 @@ void STatoolsPickerPanel::ReloadFromSubsystem()
 	if (!Active || Active->Name != Working->Name)
 	{
 		UndoStack.Reset();
+		RenamingSet = INDEX_NONE;
 		Canvas->SetPage(FString());
 	}
 	*Working = Active ? *Active : FTatoolsPickerPreset();

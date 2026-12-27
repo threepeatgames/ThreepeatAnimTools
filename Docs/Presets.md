@@ -13,6 +13,15 @@ In Edit layout: drag to move, Shift+click to pick several, Delete to remove, arr
 
 The preset that ships with Tatools is never changed. Editing it makes a copy in your project.
 
+## Selection sets and helpers
+
+These work without Edit layout.
+
+- **Selection sets**: click to select, Shift+click to add, Ctrl+Shift+click to take out. Ctrl+click fills the set with the controls selected on the rig, Alt+click renames it, and *+* makes a new one.
+- **Character**: the first list in the toolbar shows every rig in the open Level Sequence. Pick one to work on it. *Select rig* selects that character in the level.
+- **Pose, Key and Filter**: see [PosesAndKeys.md](PosesAndKeys.md). The filters work on the keys selected in the Curve Editor.
+- **Shots and Levels**: Ctrl+click a button to keep the open Level Sequence or level on it, then click to open it. Alt+click empties it. You are asked about unsaved work before another level opens. These buttons are saved for you and this project, not in the preset.
+
 ## Change the background
 
 The **Background** menu can photograph the character again (best view, front, back, side or from a corner, with or without the skeleton), use the level viewport, or load a PNG or JPG. *Photograph character* keeps your buttons. *Photograph and place buttons* replaces the ones on the main page, except switches and sliders.

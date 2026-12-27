@@ -1,6 +1,6 @@
 # Poses and keys
 
-These tools are under **Poses and keys** in the Tatools Preset Picker. They work on the selected character's Control Rig at the Sequencer playhead, and Ctrl+Z undoes them.
+These tools are under **Helpers** and **Saved poses** in the Tatools Preset Picker. They work on the selected character's Control Rig at the Sequencer playhead, and Ctrl+Z undoes them.
 
 | Button | What it does |
 | --- | --- |

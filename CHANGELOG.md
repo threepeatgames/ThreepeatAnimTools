@@ -14,6 +14,9 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
   - Load presets from Data Tables and save them to one. Tables made for the classic picker bring their selection sets along.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
   - Drag to select several buttons. Shift adds and Ctrl removes.
+- **Helpers** in the new picker, as in the classic one, always in view: pose and key buttons, Align to First/Last, Shift First/Last to Now and Euler, a list of the characters in the shot, and buttons that open your Level Sequences and levels (Ctrl+click to set).
+- Selection sets in the new picker are filled with Ctrl+click and renamed with Alt+click.
+- The Mannequin and MetaHuman preset has the classic picker's IK/FK switches, toes, weapon and Attach controls, and the Body, Body + IK Feet and Body + IK Hands/Feet sets.
 - **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
 - **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
