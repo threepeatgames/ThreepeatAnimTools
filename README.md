@@ -44,6 +44,8 @@ See Announcement/Walkthrough Video (above) for detailed step-by-step instruction
 3. Unzip into `Plugins`, so you have `Plugins/ThreepeatAnimTools/ThreepeatAnimTools.uplugin`.
 4. Restart your Unreal project.
 
+**Updating from 2.0.1 or older?** Close Unreal, then copy `Plugins/ThreepeatAnimTools/Content/Picker/DataAssets/DT_ThreepeatPicker2.uasset` somewhere safe before you replace the folder, and put it back in the same place afterwards. The classic picker keeps your selection sets and shot buttons in it. Later updates keep them by themselves.
+
 Tatools is also available on [Fab](https://www.fab.com/listings/576ae5f6-df60-42cc-b0e7-5681beb6d585).
 
 Older engines: UE 5.4 and 5.5 builds are on the 2.0.1 releases (`REL2_0_1_UE54`, `REL2_0_1_UE55`).

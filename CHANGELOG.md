@@ -5,6 +5,8 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 
 ## [2.1.0] - Unreleased
 
+**Updating from 2.0.1 or older by hand?** The classic picker keeps your selection sets and shot buttons in `Content/Picker/DataAssets/DT_ThreepeatPicker2.uasset` inside the plugin. If you delete the old plugin folder, copy that file first and put it back in the same place. Unzipping over the old folder keeps it. From 2.1.0 on, updates keep them by themselves.
+
 ### Added
 - **Tatools Preset Picker** (Tools > Tatools): a new picker with one preset per kind of character.
   - Edit layout mode: move, add, recolor and delete buttons and selection sets, with undo.
@@ -14,6 +16,9 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
   - Load presets from Data Tables and save them to one. Tables made for the classic picker bring their selection sets along.
   - The matching preset is selected with the character. If several fit equally well, you choose once and Tatools remembers. *Lock* keeps the preset whatever is selected.
   - Drag to select several buttons. Shift adds and Ctrl removes.
+- **Helpers** in the new picker, as in the classic one, always in view: pose and key buttons, Align to First/Last, Shift First/Last to Now and Euler, a list of the characters in the shot, and buttons that open your Level Sequences and levels (Ctrl+click to set).
+- Selection sets in the new picker are filled with Ctrl+click and renamed with Alt+click.
+- The Mannequin and MetaHuman preset has the classic picker's IK/FK switches, toes, weapon and Attach controls, and the Body + IK Feet and Body + IK Hands/Feet sets.
 - **Seamless loops**: close a loop with an inertialized blend, on the rig's keys in Sequencer or on a copy of an Anim Sequence. Can find the best loop in a longer clip, and keep or remove travel.
 - **Insert animation**: bake a clip, such as a markerless mocap take, onto the current rig at the playhead and blend it with the keys around it. The clip starts where the character is, facing the same way. Clips for another skeleton go through an IK Retargeter.
 - **Poses and keys** in the new picker: copy, paste and mirror poses, key the selected controls or the whole rig, and save poses with a picture.
@@ -41,6 +46,7 @@ Add a new section with `python Scripts/repo_tools.py bump <version>`.
 - The build no longer uses the LevelSequenceEditor module's private headers, which makes new engine versions less likely to break it.
 
 ### Fixed
+- Updating Tatools no longer erases the selection sets and shot buttons saved with the classic picker. Your project keeps a copy in `Config/Tatools/ClassicPicker`.
 - The plugin now turns on the plugins the picker depends on (Control Rig, Sequencer Scripting, Python, Editor Scripting Utilities). Without them the classic picker could fail to load.
 - Every finger control can be selected in the new picker, including `middle_01_r_ctrl` (#12). In the classic picker, `middle_01_r_ctrl` and `indextoe_02_r_ctrl` select their control again.
 - Picker buttons (Align to Key, Shift Keys) no longer change the default settings shown in the Curve Editor's filter panel.

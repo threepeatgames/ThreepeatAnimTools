@@ -34,6 +34,8 @@ private:
 	TSharedRef<SWidget> MakeFileMenu();
 	TSharedRef<SWidget> MakeBackgroundMenu();
 	TSharedRef<SWidget> MakeEditPanel();
+	TSharedRef<SWidget> MakeHelpers();
+	TSharedRef<SWidget> MakeRigMenu();
 	TSharedRef<SWidget> MakeLoopPanel();
 	TSharedRef<SWidget> MakeInsertPanel();
 	TSharedRef<SWidget> MakePosePanel();
@@ -55,6 +57,20 @@ private:
 	void SavePose();
 	void ProcessClips();
 	FText GetStatusText() const;
+
+	// Helpers of the classic picker, in STatoolsPickerHelpers.cpp
+	void ChooseRig(const TatoolsPrivate::FRigInfo& Info);
+	void SelectRigActor();
+	void SelectWholeRig(bool bWithRoot);
+	TArray<FName> GetSelectedControls() const;
+	void OnSelectionSetClicked(int32 Index);
+	void RenameSelectionSet(int32 Index, const FString& Name);
+	void AddSelectionSet();
+	/** Shots and levels kept on buttons, saved for this user and project. */
+	static TArray<FString> LoadFavorites(bool bLevels);
+	void RebuildFavorites(bool bLevels);
+	void OnFavoriteClicked(bool bLevels, int32 Index);
+	void OpenFavorite(bool bLevels, const FString& Path);
 
 	// Preset
 	void ReloadFromSubsystem();
@@ -85,11 +101,19 @@ private:
 
 	TatoolsPrivate::FRigInfo CurrentRig;
 	bool bHadRig = false;
+	/** The rig last picked from the list of characters. */
+	TatoolsPrivate::FRigInfo ChosenRig;
 	TArray<FName> CurrentSelection;
 	TatoolsPrivate::FSnapshotOptions SnapshotOptions;
 
 	TSharedPtr<STatoolsPickerCanvas> Canvas;
 	TSharedPtr<SWrapBox> SelectionSetBox;
+	TSharedPtr<SWrapBox> SequenceBox;
+	TSharedPtr<SWrapBox> LevelBox;
+	/** The selection set whose name is being typed. */
+	int32 RenamingSet = INDEX_NONE;
+	/** The set buttons are made again once the mouse button is up. */
+	bool bSetsWaitForMouse = false;
 	TSharedPtr<IStructureDetailsView> ButtonDetails;
 	TSharedPtr<IStructureDetailsView> PresetDetails;
 	TSharedPtr<FStructOnScope> ButtonData;
