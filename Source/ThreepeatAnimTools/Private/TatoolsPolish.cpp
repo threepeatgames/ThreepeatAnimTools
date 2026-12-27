@@ -516,8 +516,10 @@ namespace TatoolsLoop
 		WrittenHash = HashKeys();
 		if (Transaction.IsSet())
 		{
+			// Without an undo step of our own, the last one belongs to something else, and Cancel must not undo that.
+			const bool bRecorded = Transaction->IsOutstanding();
 			Transaction.Reset();
-			TransactionId = GEditor && GEditor->Trans ? GEditor->Trans->GetUndoContext(false).TransactionId : FGuid::NewGuid();
+			TransactionId = bRecorded && GEditor && GEditor->Trans ? GEditor->Trans->GetUndoContext(false).TransactionId : FGuid::NewGuid();
 		}
 	}
 
