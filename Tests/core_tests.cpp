@@ -613,7 +613,22 @@ static void TestArcs()
 	NEAR(Out.Axis[0][10], std::hypot(50.0, 50.0), 1e-6);
 	NEAR(Out.Axis[0][0], 50.0, 1e-9);
 	NEAR(Out.Axis[1][20], 50.0, 1e-9);
-	CHECK(BiggestJolt(Out.Axis[0]) < 5.0);
+	CHECK(BiggestJolt(Out.Axis[0]) < 1.8 * BiggestJolt(Path.Axis[1])); // eases in and out with the move
+
+	// Passing through both poses at full speed: the arc may not turn sharply in the pose.
+	FPolishPath Through = Path;
+	for (int F = 0; F <= 20; ++F) Through.Axis[1][F] = -50.0 + 5.0 * F;
+	for (std::vector<double>& Axis : Through.Axis) Axis.insert(Axis.begin(), 5, Axis.front()), Axis.insert(Axis.end(), 5, Axis.back());
+	for (int F = 0; F <= 30; ++F) Through.Axis[1][F] = -75.0 + 5.0 * F;
+	FPolishMove Middle;
+	Middle.Start = 5;
+	Middle.End = Middle.RunEnd = 25;
+	CHECK(!IsAtRest(Through, Middle, 5) && !IsAtRest(Through, Middle, 25) && IsAtRest(Path, Move, 0));
+	FPolishPath Bent = Through;
+	AddSwing(Bent, Through, Middle, std::vector<FVec3>(31), 1.0);
+	NEAR(Bent.Axis[0][6], 50.0, 0.2);
+	NEAR(Bent.Axis[0][24], 50.0, 0.2);
+	CHECK(Bent.Axis[0][15] > 70.0);
 
 	// A punch away from the shoulder stays straight, and so does something that swings already.
 	for (int F = 0; F <= 20; ++F) Path.Axis[1][F] = 0.0, Path.Axis[0][F] = 20.0 + 2.0 * F;

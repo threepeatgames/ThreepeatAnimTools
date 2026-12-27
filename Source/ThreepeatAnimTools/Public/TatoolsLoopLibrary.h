@@ -219,7 +219,7 @@ struct THREEPEATANIMTOOLS_API FTatoolsPolishSettings
 
 	/** How much moves bend. At 1 a hand keeps its distance to the shoulder, or a move rises or dips a quarter of its length. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float Arcs = 0.6f;
+	float Arcs = 0.8f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish")
 	ETatoolsArcDirection ArcDirection = ETatoolsArcDirection::AroundShoulder;

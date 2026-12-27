@@ -246,6 +246,15 @@ namespace TatoolsCore
 		return std::sqrt((B.X - A.X) * (B.X - A.X) + (B.Y - A.Y) * (B.Y - A.Y) + (B.Z - A.Z) * (B.Z - A.Z));
 	}
 
+	/** Whether a control stands still, or nearly so, at the start or the end of a move. */
+	inline bool IsAtRest(const FPolishPath& Path, const FPolishMove& Move, int Frame)
+	{
+		const double Average = Path.Distance(Move.Start, Move.End) / std::max(Move.End - Move.Start, 1);
+		const double Before = Frame > 0 ? Path.Distance(Frame - 1, Frame) : 0.0;
+		const double After = Frame + 1 < Path.Num() ? Path.Distance(Frame, Frame + 1) : 0.0;
+		return std::min(Before, After) < 0.5 * Average;
+	}
+
 	/**
 	 * Swings a move around a pivot, such as the shoulder, instead of cutting straight past it. Pivot has one entry per
 	 * frame, in the same space as the path. At Amount 1 the distance to the pivot changes evenly from one pose to the next,
@@ -261,10 +270,14 @@ namespace TatoolsCore
 		auto Size = [](const FVec3& V) { return std::sqrt(V.X * V.X + V.Y * V.Y + V.Z * V.Z); };
 		const double Distance = GetLocationDistance(Original, Move);
 		const double From = Size(Arm(Move.Start)), To = Size(Arm(Move.End));
+		// A move that starts or stops here eases into the arc by itself, and fading it as well would be a jerk. One that
+		// passes through a pose at speed would turn sharply there without a fade.
+		const bool bFadeIn = !IsAtRest(Original, Move, Move.Start), bFadeOut = !IsAtRest(Original, Move, Move.End);
 		double Largest = 0.0;
 		for (int Frame = Move.Start; Frame <= Move.End; ++Frame)
 		{
 			const double Progress = GetProgress(Original, Move, Frame);
+			const double Fade = (bFadeIn ? SmoothStep5(Progress / 0.5) : 1.0) * (bFadeOut ? SmoothStep5((1.0 - Progress) / 0.5) : 1.0);
 			const FVec3 Out = Arm(Frame);
 			const double Now = Size(Out);
 			const double Missing = From + (To - From) * Progress - Now;
@@ -272,7 +285,7 @@ namespace TatoolsCore
 			{
 				continue; // Already on an arc.
 			}
-			const double Push = std::min(Amount, 1.0) * std::min(Missing, 0.35 * Distance) * SmoothStep5(std::min(Progress, 1.0 - Progress) / 0.3);
+			const double Push = std::min(Amount, 1.0) * std::min(Missing, 0.35 * Distance) * Fade;
 			InOut.Axis[0][size_t(Frame)] += Out.X / Now * Push;
 			InOut.Axis[1][size_t(Frame)] += Out.Y / Now * Push;
 			InOut.Axis[2][size_t(Frame)] += Out.Z / Now * Push;

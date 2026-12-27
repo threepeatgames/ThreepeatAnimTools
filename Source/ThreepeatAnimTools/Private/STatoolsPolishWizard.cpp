@@ -2,10 +2,12 @@
 
 #include "STatoolsPolishWizard.h"
 
+#include "Brushes/SlateColorBrush.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -160,6 +162,11 @@ TSharedRef<SWidget> STatoolsPolishWizard::MakePage(const FText& Title, const FTe
 
 TSharedRef<SWidget> STatoolsPolishWizard::MakeSlider(const FText& Label, const FText& ToolTip, float FTatoolsPolishSettings::* Value, float Max, TFunction<FText(float)> Text)
 {
+	// The editor's own slider track is almost as dark as the window behind it.
+	static const FSliderStyle Style = FSliderStyle(FAppStyle::Get().GetWidgetStyle<FSliderStyle>("Slider"))
+		.SetNormalBarImage(FSlateColorBrush(FLinearColor(0.25f, 0.25f, 0.25f)))
+		.SetHoveredBarImage(FSlateColorBrush(FLinearColor(0.4f, 0.4f, 0.4f)))
+		.SetBarThickness(4.f);
 	return SNew(SHorizontalBox).ToolTipText(ToolTip)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
@@ -167,7 +174,7 @@ TSharedRef<SWidget> STatoolsPolishWizard::MakeSlider(const FText& Label, const F
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(4.f, 6.f)
 		[
-			SNew(SSlider).MinValue(0.f).MaxValue(Max)
+			SNew(SSlider).Style(&Style).MinValue(0.f).MaxValue(Max)
 			.Value_Lambda([this, Value]() { return Settings.*Value; })
 			.OnValueChanged_Lambda([this, Value](float New)
 			{
