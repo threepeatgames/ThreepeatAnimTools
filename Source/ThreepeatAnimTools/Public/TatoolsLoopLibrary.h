@@ -191,6 +191,52 @@ struct THREEPEATANIMTOOLS_API FTatoolsBlockingSettings
 	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl") };
 };
 
+/** Which way a move bends away from a straight line. */
+UENUM(BlueprintType)
+enum class ETatoolsArcDirection : uint8
+{
+	/** Hands swing around the shoulder. Parts that do not hang on a joint two bones up stay as they are. */
+	AroundShoulder,
+	/** Everything that travels rises on the way. */
+	Up,
+	/** Everything that travels dips on the way. */
+	Down
+};
+
+/** Anticipation, arcs and overlap for motion that already has smooth keys. 0 leaves one out. */
+USTRUCT(BlueprintType)
+struct THREEPEATANIMTOOLS_API FTatoolsPolishSettings
+{
+	GENERATED_BODY()
+
+	/** How far a part goes the other way before it moves, as a share of the move. Needs a hold before the move. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMax = "0.5"))
+	float Anticipation = 0.15f;
+
+	/** How long the wind-up takes, taken from the end of the hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.05", UIMax = "1.0", Units = "s"))
+	float AnticipationTime = 0.25f;
+
+	/** How much moves bend. At 1 a hand keeps its distance to the shoulder, or a move rises or dips a quarter of its length. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Arcs = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish")
+	ETatoolsArcDirection ArcDirection = ETatoolsArcDirection::AroundShoulder;
+
+	/** How late the parts furthest from the hips arrive. Those in between arrive in turn. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.0", ClampMax = "0.5", UIMax = "0.3", Units = "s"))
+	float Overlap = 0.1f;
+
+	/** How far the late parts swing past their pose before they settle. 0 does not swing past. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FollowThrough = 0.5f;
+
+	/** The IK controls that place the feet. The legs stay as they are. For modular rigs, leave out the module. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tatools|Polish")
+	TArray<FName> FootControls = { TEXT("foot_l_ik_ctrl"), TEXT("foot_r_ik_ctrl"), TEXT("foot_l_ctrl"), TEXT("foot_r_ctrl") };
+};
+
 /** What to do to every clip of a batch. Retargeting comes first, then smoothing, then the loop. */
 USTRUCT(BlueprintType)
 struct THREEPEATANIMTOOLS_API FTatoolsBatchSettings
@@ -272,6 +318,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Blocking")
 	static bool BlockingToSpline(const FTatoolsBlockingSettings& Settings, FString& OutMessage);
+
+	/**
+	 * Adds anticipation, arcs and overlap to smooth keys over the Sequencer selection range or the playback range, as one
+	 * undo step. The legs stay as they are. With controls selected, only those change. The wizard under Tools > Tatools
+	 * does the same with a live preview.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Tatools|Polish")
+	static bool AddPolish(const FTatoolsPolishSettings& Settings, FString& OutMessage);
 
 	/** Makes a copy of an Anim Sequence without the shaking. The original is not changed. */
 	UFUNCTION(BlueprintCallable, Category = "Tatools|Clean up")

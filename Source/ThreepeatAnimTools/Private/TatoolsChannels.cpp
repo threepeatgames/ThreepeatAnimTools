@@ -11,6 +11,7 @@
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
+#include "Rigs/RigHierarchy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 
 #define LOCTEXT_NAMESPACE "TatoolsChannels"
@@ -54,6 +55,34 @@ namespace TatoolsLoop
 				Entry.Other.Add(Channels[Index]);
 				Parts.RemoveAt(0);
 				Entry.OtherNames.Add(FString::Join(Parts, TEXT(".")));
+			}
+		}
+		return Result;
+	}
+
+	TSet<FName> GetFootCarriers(const URigHierarchy& Hierarchy, const TArray<FName>& FootControls)
+	{
+		TSet<FName> Result;
+		for (const FRigElementKey& Key : Hierarchy.GetAllKeys(false, ERigElementType::Control))
+		{
+			if (!FootControls.Contains(Key.Name) && !FootControls.Contains(TatoolsPrivate::WithoutModule(Key.Name)))
+			{
+				continue;
+			}
+			Result.Add(Key.Name);
+			TArray<FRigElementKey> Pending = { Key };
+			while (Pending.Num() > 0)
+			{
+				const FRigElementKey Child = Pending.Pop();
+				for (const FRigElementKey& Parent : Hierarchy.GetParents(Child, false))
+				{
+					// Every space a control could switch to is listed as a parent. Those it does not use have no weight.
+					if (!Hierarchy.GetParentWeight(Child, Parent).IsAlmostZero() && !Result.Contains(Parent.Name))
+					{
+						Result.Add(Parent.Name);
+						Pending.Add(Parent);
+					}
+				}
 			}
 		}
 		return Result;

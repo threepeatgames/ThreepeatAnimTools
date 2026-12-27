@@ -9,6 +9,7 @@
 
 class ISequencer;
 class UMovieSceneSection;
+class URigHierarchy;
 struct FMovieSceneBoolChannel;
 struct FMovieSceneFloatChannel;
 
@@ -38,6 +39,9 @@ namespace TatoolsLoop
 
 	/** The on/off controls, such as IK/FK switches. */
 	TMap<FName, FMovieSceneBoolChannel*> GetBoolChannels(UMovieSceneSection* Section, const TSet<FName>& OnlyControls);
+
+	/** The foot controls that this rig has, and every control that carries one. FootControls may leave out the module. */
+	TSet<FName> GetFootCarriers(const URigHierarchy& Hierarchy, const TArray<FName>& FootControls);
 
 	/** Count display frames in ticks. FFrameNumber's own operator* goes through float and loses ticks. */
 	FFrameNumber Frames(FFrameNumber Step, int32 Count);

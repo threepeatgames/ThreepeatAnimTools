@@ -2,6 +2,7 @@
 
 #include "ThreepeatAnimTools.h"
 #include "STatoolsPickerPanel.h"
+#include "STatoolsPolishWizard.h"
 
 #include "Editor.h"
 #include "EditorUtilitySubsystem.h"
@@ -31,6 +32,14 @@ namespace TatoolsModule
 		];
 	}
 
+	static TSharedRef<SDockTab> SpawnPolishWizard(const FSpawnTabArgs& Args)
+	{
+		return SNew(SDockTab).TabRole(ETabRole::NomadTab)
+		[
+			SNew(STatoolsPolishWizard)
+		];
+	}
+
 	/** Opens the original Editor Utility Widget, so nobody has to dig for it in the plugin's content folder. */
 	static void OpenClassicPicker()
 	{
@@ -55,6 +64,9 @@ void FThreepeatAnimToolsModule::RegisterMenus()
 	Section.AddMenuEntry(TEXT("TatoolsPresetPicker"), LOCTEXT("PresetPicker", "Tatools Preset Picker"),
 		LOCTEXT("PresetPickerTip", "Control picker with a preset per character, seamless loops and mocap clean-up."), FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(TatoolsModule::PresetPickerTab); })));
+	Section.AddMenuEntry(TEXT("TatoolsPolishWizard"), LOCTEXT("PolishWizard", "Anticipation, Arcs and Overlap"),
+		LOCTEXT("PolishWizardTip", "Add wind-ups, arcs and trailing parts to smooth keys, step by step, and see them on the character while you tune."), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(STatoolsPolishWizard::TabName); })));
 	Section.AddMenuEntry(TEXT("TatoolsClassicPicker"), LOCTEXT("ClassicPicker", "Tatools Classic Picker"),
 		LOCTEXT("ClassicPickerTip", "The original picker for MetaHuman and Mannequin rigs."), FSlateIcon(),
 		FUIAction(FExecuteAction::CreateStatic(&TatoolsModule::OpenClassicPicker)));
@@ -70,6 +82,10 @@ void FThreepeatAnimToolsModule::StartupModule()
 		.SetDisplayName(LOCTEXT("PresetPickerTab", "Tatools Preset Picker"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetMenuType(ETabSpawnerMenuType::Hidden); // Listed under Tools > Tatools instead.
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(STatoolsPolishWizard::TabName, FOnSpawnTab::CreateStatic(&TatoolsModule::SpawnPolishWizard))
+		.SetDisplayName(LOCTEXT("PolishWizardTab", "Anticipation, Arcs and Overlap"))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FThreepeatAnimToolsModule::RegisterMenus));
 }
 
@@ -80,6 +96,7 @@ void FThreepeatAnimToolsModule::ShutdownModule()
 	if (FSlateApplication::IsInitialized())
 	{
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TatoolsModule::PresetPickerTab);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(STatoolsPolishWizard::TabName);
 	}
 }
 

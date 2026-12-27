@@ -30,7 +30,7 @@ Known limits:
 - Legs in FK can slide between poses. Block them in IK.
 - A full spin needs a pose halfway, because the tool always turns the short way.
 - Controls that change space in the range stay stepped, and so do on/off switches.
-- It does not add arcs, anticipation or overlap.
+- It does not add arcs, anticipation or overlap. [A wizard](AnticipationArcsOverlap.md) does that afterwards.
 
 From Python:
 
