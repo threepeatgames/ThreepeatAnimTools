@@ -15,12 +15,12 @@ The preset that ships with Tatools is never changed. Editing it makes a copy in 
 
 ## Selection sets and helpers
 
-These work without Edit layout.
+They sit around the character, in the places they have in the classic picker, and work without Edit layout. When a preset has buttons in those places, the helpers get a column on each side of the character instead.
 
 - **Selection sets**: click to select, Shift+click to add, Ctrl+Shift+click to take out. Ctrl+click fills the set with the controls selected on the rig, Alt+click renames it, and *+* makes a new one.
 - **Character**: the first list in the toolbar shows every rig in the open Level Sequence. Pick one to work on it. *Select rig* selects that character in the level and its track in Sequencer. *All* selects every control of the rig, and *Body* leaves out root, global and body offset.
 - **Pose, Key and Filter**: see [PosesAndKeys.md](PosesAndKeys.md). The filters work on the keys selected in the Curve Editor.
-- **Shots and Levels**: Ctrl+click a button to keep the open Level Sequence or level on it, then click to open it. Alt+click empties it. You are asked about unsaved work before another level opens. These buttons are saved for you and this project, not in the preset.
+- **Level Select and Level Sequence Select**: Ctrl+click a button to keep the open Level Sequence or level on it, then click to open it. Alt+click empties it. You are asked about unsaved work before another level opens. These buttons are saved for you and this project, not in the preset.
 
 ## Change the background
 
@@ -28,7 +28,8 @@ The **Background** menu can photograph the character again (best view, front, ba
 
 ## Pages, switches and sliders
 
-- **New page** starts an empty page, for example for the face. *Add button* puts new buttons on the page you are on. To move a button or rename a page, change *Page* under *Picked button*.
+- **New page** starts an empty page, for example for the face. *Add button* puts new buttons on the page you are on. To move a button or rename a page, change *Page* under *Picked button*. **Show Controls** switches between pages.
+- *Pages Below* under *Preset settings* keeps the upper part of the main page in view on every page, so a page only replaces what is below that height. *Main Page Name* is the name of the main page in the list. The Mannequin preset uses both for Fingers and Toes.
 - *Kind* makes a button select its controls, turn them on and off, or work as a slider. Sliders run from *Min* to *Max*. *Add button* picks the kind from the control you selected.
 - Switches and sliders change the rig the way the viewport does, so they are keyed when Auto Key is on.
 

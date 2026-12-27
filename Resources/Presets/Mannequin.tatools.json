@@ -12,6 +12,8 @@
 			"x": 967,
 			"y": 1130
 		},
+		"mainPageName": "Fingers",
+		"pagesBelow": 880,
 		"backgroundPosition": {
 			"x": 0,
 			"y": 0
@@ -2298,12 +2300,12 @@
 					"bigtoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 413,
-					"y": 400
+					"x": 347,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2319,12 +2321,12 @@
 					"bigtoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 413,
-					"y": 450
+					"x": 347,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2340,12 +2342,12 @@
 					"bigtoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 413,
-					"y": 500
+					"x": 347,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2362,12 +2364,12 @@
 					"indextoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 361,
-					"y": 400
+					"x": 315,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2383,12 +2385,12 @@
 					"indextoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 361,
-					"y": 450
+					"x": 315,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2404,12 +2406,12 @@
 					"indextoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 361,
-					"y": 500
+					"x": 315,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2426,12 +2428,12 @@
 					"middletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 309,
-					"y": 400
+					"x": 282,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2447,12 +2449,12 @@
 					"middletoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 309,
-					"y": 450
+					"x": 282,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2468,12 +2470,12 @@
 					"middletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 309,
-					"y": 500
+					"x": 282,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2490,12 +2492,12 @@
 					"ringtoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 257,
-					"y": 400
+					"x": 250,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2511,12 +2513,12 @@
 					"ringtoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 257,
-					"y": 450
+					"x": 250,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2532,12 +2534,12 @@
 					"ringtoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 257,
-					"y": 500
+					"x": 250,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2554,12 +2556,12 @@
 					"littletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 205,
-					"y": 400
+					"x": 217,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2575,12 +2577,12 @@
 					"littletoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 205,
-					"y": 450
+					"x": 217,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2596,12 +2598,12 @@
 					"littletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 205,
-					"y": 500
+					"x": 217,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2621,12 +2623,12 @@
 					"littletoe_01_r_ctrl"
 				],
 				"position": {
-					"x": 153,
-					"y": 450
+					"x": 184,
+					"y": 946
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2646,12 +2648,12 @@
 					"littletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 153,
-					"y": 500
+					"x": 184,
+					"y": 979
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2676,12 +2678,12 @@
 					"littletoe_02_r_ctrl"
 				],
 				"position": {
-					"x": 309,
-					"y": 560
+					"x": 271,
+					"y": 1024
 				},
 				"size": {
-					"x": 150,
-					"y": 34
+					"x": 135,
+					"y": 32
 				},
 				"color": {
 					"r": 0.8,
@@ -2698,12 +2700,12 @@
 					"bigtoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 553,
-					"y": 400
+					"x": 467,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2719,12 +2721,12 @@
 					"bigtoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 553,
-					"y": 450
+					"x": 467,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2740,12 +2742,12 @@
 					"bigtoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 553,
-					"y": 500
+					"x": 467,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2762,12 +2764,12 @@
 					"indextoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 605,
-					"y": 400
+					"x": 499,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2783,12 +2785,12 @@
 					"indextoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 605,
-					"y": 450
+					"x": 499,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2804,12 +2806,12 @@
 					"indextoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 605,
-					"y": 500
+					"x": 499,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2826,12 +2828,12 @@
 					"middletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 657,
-					"y": 400
+					"x": 532,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2847,12 +2849,12 @@
 					"middletoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 657,
-					"y": 450
+					"x": 532,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2868,12 +2870,12 @@
 					"middletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 657,
-					"y": 500
+					"x": 532,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2890,12 +2892,12 @@
 					"ringtoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 709,
-					"y": 400
+					"x": 564,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2911,12 +2913,12 @@
 					"ringtoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 709,
-					"y": 450
+					"x": 564,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2932,12 +2934,12 @@
 					"ringtoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 709,
-					"y": 500
+					"x": 564,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2954,12 +2956,12 @@
 					"littletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 761,
-					"y": 400
+					"x": 597,
+					"y": 913
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -2975,12 +2977,12 @@
 					"littletoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 761,
-					"y": 450
+					"x": 597,
+					"y": 946
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -2996,12 +2998,12 @@
 					"littletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 761,
-					"y": 500
+					"x": 597,
+					"y": 979
 				},
 				"size": {
-					"x": 38,
-					"y": 38
+					"x": 24,
+					"y": 24
 				},
 				"color": {
 					"r": 0.05,
@@ -3021,12 +3023,12 @@
 					"littletoe_01_l_ctrl"
 				],
 				"position": {
-					"x": 813,
-					"y": 450
+					"x": 630,
+					"y": 946
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -3046,12 +3048,12 @@
 					"littletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 813,
-					"y": 500
+					"x": 630,
+					"y": 979
 				},
 				"size": {
-					"x": 30,
-					"y": 30
+					"x": 26,
+					"y": 26
 				},
 				"color": {
 					"r": 0.12,
@@ -3076,12 +3078,12 @@
 					"littletoe_02_l_ctrl"
 				],
 				"position": {
-					"x": 657,
-					"y": 560
+					"x": 542,
+					"y": 1024
 				},
 				"size": {
-					"x": 150,
-					"y": 34
+					"x": 135,
+					"y": 32
 				},
 				"color": {
 					"r": 0.8,
@@ -3092,42 +3094,6 @@
 			}
 		],
 		"selectionSets": [
-			{
-				"name": "Body + IK Feet",
-				"controls": [
-					"body_ctrl",
-					"foot_l_ik_ctrl",
-					"foot_r_ik_ctrl",
-					"leg_l_pv_ik_ctrl",
-					"leg_r_pv_ik_ctrl"
-				],
-				"color": {
-					"r": 0.3,
-					"g": 0.17,
-					"b": 0.0,
-					"a": 1
-				}
-			},
-			{
-				"name": "Body + IK Hands/Feet",
-				"controls": [
-					"body_ctrl",
-					"foot_l_ik_ctrl",
-					"foot_r_ik_ctrl",
-					"leg_l_pv_ik_ctrl",
-					"leg_r_pv_ik_ctrl",
-					"hand_l_ik_ctrl",
-					"hand_r_ik_ctrl",
-					"arm_l_pv_ik_ctrl",
-					"arm_r_pv_ik_ctrl"
-				],
-				"color": {
-					"r": 0.3,
-					"g": 0.17,
-					"b": 0.0,
-					"a": 1
-				}
-			},
 			{
 				"name": "Arms FK",
 				"controls": [
@@ -3141,9 +3107,9 @@
 					"hand_r_fk_ctrl"
 				],
 				"color": {
-					"r": 0.2,
-					"g": 0.12,
-					"b": 0.4,
+					"r": 0.11,
+					"g": 0.08,
+					"b": 0.3,
 					"a": 1
 				}
 			},
@@ -3157,14 +3123,14 @@
 					"spine_03_ctrl"
 				],
 				"color": {
-					"r": 0.45,
-					"g": 0.12,
-					"b": 0.14,
+					"r": 0.3,
+					"g": 0.09,
+					"b": 0.12,
 					"a": 1
 				}
 			},
 			{
-				"name": "IK hands + feet",
+				"name": "Hands+Feet",
 				"controls": [
 					"hand_l_ik_ctrl",
 					"hand_r_ik_ctrl",
@@ -3172,9 +3138,9 @@
 					"foot_r_ik_ctrl"
 				],
 				"color": {
-					"r": 0.1,
-					"g": 0.2,
-					"b": 0.4,
+					"r": 0.07,
+					"g": 0.15,
+					"b": 0.3,
 					"a": 1
 				}
 			},
@@ -3224,6 +3190,42 @@
 					"r": 0.05,
 					"g": 0.3,
 					"b": 0.5,
+					"a": 1
+				}
+			},
+			{
+				"name": "Body + IK Feet",
+				"controls": [
+					"body_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl",
+					"leg_l_pv_ik_ctrl",
+					"leg_r_pv_ik_ctrl"
+				],
+				"color": {
+					"r": 0.3,
+					"g": 0.17,
+					"b": 0.0,
+					"a": 1
+				}
+			},
+			{
+				"name": "Body + IK Hands/Feet",
+				"controls": [
+					"body_ctrl",
+					"foot_l_ik_ctrl",
+					"foot_r_ik_ctrl",
+					"leg_l_pv_ik_ctrl",
+					"leg_r_pv_ik_ctrl",
+					"hand_l_ik_ctrl",
+					"hand_r_ik_ctrl",
+					"arm_l_pv_ik_ctrl",
+					"arm_r_pv_ik_ctrl"
+				],
+				"color": {
+					"r": 0.3,
+					"g": 0.17,
+					"b": 0.0,
 					"a": 1
 				}
 			}

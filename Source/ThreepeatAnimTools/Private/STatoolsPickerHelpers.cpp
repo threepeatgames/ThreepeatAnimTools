@@ -2,14 +2,18 @@
 
 // The helper buttons of the classic picker, as part of the preset picker: selection sets that are filled and
 // renamed with a click, the character list, pose and key buttons, curve filters, and level and sequence buttons.
+// They sit where the classic picker has them. Places and sizes below are in units of its 967 wide layout.
 
 #include "STatoolsPickerPanel.h"
 #include "ThreepeatAnimToolsBPLibrary.h"
 
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "ControlRig.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
+#include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
@@ -18,16 +22,22 @@
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
+#include "Rendering/SlateRenderer.h"
 #include "Rigs/RigHierarchy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
 #include "UObject/Package.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SCanvas.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "TatoolsPickerHelpers"
@@ -41,83 +51,305 @@ namespace TatoolsHelpers
 	{
 		return bLevels ? TEXT("FavoriteLevel") : TEXT("FavoriteSequence");
 	}
+
+	static constexpr double ClassicWidth = 967.0;
+	/** Wide enough for a column of helpers on both sides of the character. */
+	static constexpr double ColumnsWidth = 1200.0;
+	static constexpr double FrameHeight = 1200.0;
+	/** Left and right edge of the character between the columns. */
+	static constexpr double ColumnsLeft = 222.0;
+	static constexpr double ColumnsRight = 918.0;
+
+	/** Which edge a helper stays at when the helpers have columns of their own. */
+	enum class EEdge : uint8
+	{
+		Left,
+		Right
+	};
+
+	static FSlateFontInfo GetFont(const TCHAR* Style, int32 Size)
+	{
+		return FCoreStyle::GetDefaultFontStyle(Style, Size);
+	}
+
+	static const FButtonStyle& GetButtonStyle()
+	{
+		static const FButtonStyle Style = FButtonStyle()
+			.SetNormal(FSlateColorBrush(FLinearColor::FromSRGBColor(FColor(34, 50, 63))))
+			.SetHovered(FSlateColorBrush(FLinearColor::FromSRGBColor(FColor(52, 76, 96))))
+			.SetPressed(FSlateColorBrush(FLinearColor::FromSRGBColor(FColor(24, 36, 46))))
+			.SetDisabled(FSlateColorBrush(FLinearColor::FromSRGBColor(FColor(28, 32, 36))));
+		return Style;
+	}
+
+	/** White and grey, for the color of a selection set to go over. */
+	static const FButtonStyle& GetSetStyle()
+	{
+		static const FButtonStyle Style = FButtonStyle()
+			.SetNormal(FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f), 9.f))
+			.SetHovered(FSlateRoundedBoxBrush(FLinearColor::White, 9.f))
+			.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.5f, 0.5f, 0.5f), 9.f))
+			.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(0.3f, 0.3f, 0.3f), 9.f));
+		return Style;
+	}
+
+	static TSharedRef<SWidget> MakeCaption(const FText& Text, const TCHAR* Style, int32 Size, const FLinearColor& Color)
+	{
+		return SNew(STextBlock).Text(Text).Font(GetFont(Style, Size)).ColorAndOpacity(Color).Justification(ETextJustify::Center)
+			.Visibility(EVisibility::HitTestInvisible); // Clicks go through to the character.
+	}
 }
 
-TSharedRef<SWidget> STatoolsPickerPanel::MakeHelpers()
+TSharedRef<SWidget> STatoolsPickerPanel::MakeHelperButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action)
 {
-	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	auto AddRow = [&Rows](const FText& Label) -> TSharedRef<SWrapBox>
-	{
-		const TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f));
-		Rows->AddSlot().AutoHeight().Padding(6.f, 2.f)
+	return SNew(SButton)
+		.ButtonStyle(&TatoolsHelpers::GetButtonStyle())
+		.ContentPadding(FMargin(4.f, 0.f))
+		.VAlign(VAlign_Center)
+		.ToolTipText(ToolTip)
+		.OnClicked_Lambda([Action = MoveTemp(Action)]()
+		{
+			Action();
+			return FReply::Handled();
+		})
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 4.f, 6.f, 0.f)
-			[
-				SNew(SBox).WidthOverride(52.f)[ SNew(STextBlock).Text(Label) ]
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.f)[ Row ]
+			SNew(STextBlock)
+			.Text(Label)
+			.Font(TatoolsHelpers::GetFont(TEXT("Regular"), 13))
+			.ColorAndOpacity(FLinearColor::FromSRGBColor(FColor(126, 174, 208)))
+			.Justification(ETextJustify::Center)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 		];
-		return Row;
-	};
-	auto Add = [this](const TSharedRef<SWrapBox>& Row, const FText& Label, const FText& ToolTip, TFunction<void()> Action)
+}
+
+TSharedRef<SWidget> STatoolsPickerPanel::MakePicker()
+{
+	using namespace TatoolsHelpers;
+	const TSharedRef<SCanvas> Frame = SNew(SCanvas).Visibility(EVisibility::SelfHitTestInvisible);
+
+	// The part of the frame that the preset gets.
+	auto GetArea = [this]() -> FBox2D
 	{
-		Row->AddSlot()[ MakeButton(Label, ToolTip, MoveTemp(Action)) ];
+		if (bHelperColumns)
+		{
+			return FBox2D(FVector2D(ColumnsLeft, 0.0), FVector2D(ColumnsRight, FrameHeight));
+		}
+		const FVector2D& Size = Working->CanvasSize;
+		const FVector2D Fitted = Size * FMath::Min(ClassicWidth / FMath::Max(Size.X, 1.0), FrameHeight / FMath::Max(Size.Y, 1.0));
+		const double Left = (ClassicWidth - Fitted.X) * 0.5;
+		return FBox2D(FVector2D(Left, 0.0), FVector2D(Left + Fitted.X, Fitted.Y));
+	};
+	Frame->AddSlot()
+		.Position(TAttribute<FVector2D>::CreateLambda([GetArea]() { return GetArea().Min; }))
+		.Size(TAttribute<FVector2D>::CreateLambda([GetArea]() { return GetArea().GetSize(); }))
+		[
+			SAssignNew(Canvas, STatoolsPickerCanvas)
+			.OnSelectControls(this, &STatoolsPickerPanel::SelectControls)
+			.OnSetValue(this, &STatoolsPickerPanel::SetControlValues)
+			.OnEditStarted(this, &STatoolsPickerPanel::PushUndo)
+			.OnEdited(this, &STatoolsPickerPanel::SaveWorking)
+			.OnUndo(this, &STatoolsPickerPanel::Undo)
+			.OnPickedButtonsChanged(this, &STatoolsPickerPanel::OnPickedButtonsChanged)
+		];
+	AddHelpers(*Frame);
+
+	return SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SImage).Image(FCoreStyle::Get().GetBrush("GenericWhiteBox")).ColorAndOpacity(FLinearColor(0.008f, 0.01f, 0.014f)) // As in the canvas.
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).VAlign(VAlign_Top)
+			[
+				SNew(SBox)
+				.WidthOverride_Lambda([this]() { return FOptionalSize(float(bHelperColumns ? ColumnsWidth : ClassicWidth)); })
+				.HeightOverride(float(FrameHeight))
+				[
+					Frame
+				]
+			]
+		];
+}
+
+void STatoolsPickerPanel::AddHelpers(SCanvas& Frame)
+{
+	using namespace TatoolsHelpers;
+	auto Place = [this, &Frame](EEdge Edge, double X, double Y, double Width, double Height, const TSharedRef<SWidget>& Widget)
+	{
+		Frame.AddSlot()
+			.Position(TAttribute<FVector2D>::CreateLambda([this, Edge, X, Y]()
+			{
+				// The left column also takes the strip where the classic picker has its name.
+				const double Shift = !bHelperColumns ? 0.0 : Edge == EEdge::Left ? -87.0 : ColumnsWidth - ClassicWidth;
+				return FVector2D(X + Shift, Y);
+			}))
+			.Size(FVector2D(Width, Height))
+			[
+				Widget
+			];
+	};
+	auto Add = [this, &Place](EEdge Edge, double X, double Y, double Width, const FText& Label, const FText& ToolTip, TFunction<void()> Action)
+	{
+		Place(Edge, X, Y, Width, 27.0, MakeHelperButton(Label, ToolTip, MoveTemp(Action)));
 	};
 	/** A button for a pose function. Shows what the function reports. */
-	auto AddPose = [&Add](const TSharedRef<SWrapBox>& Row, const FText& Label, const FText& ToolTip, TFunction<bool(FString&)> Action)
+	auto AddPose = [&Add](double X, double Y, double Width, const FText& Label, const FText& ToolTip, TFunction<bool(FString&)> Action)
 	{
-		Add(Row, Label, ToolTip, [Action = MoveTemp(Action)]()
+		Add(EEdge::Right, X, Y, Width, Label, ToolTip, [Action = MoveTemp(Action)]()
 		{
 			FString Message;
 			const bool bOk = Action(Message);
 			Notify(Message, bOk);
 		});
 	};
+	auto AddTitle = [&Place](double X, double Y, double Width, const FText& Text)
+	{
+		Place(EEdge::Right, X, Y, Width, 32.0, MakeCaption(Text, TEXT("Bold"), 18, FLinearColor::White));
+	};
+	const FLinearColor HintColor = FLinearColor::FromSRGBColor(FColor(109, 147, 173));
 
-	const TSharedRef<SWrapBox> Select = AddRow(LOCTEXT("SelectRow", "Select"));
-	Add(Select, LOCTEXT("SelectAll", "All"), LOCTEXT("SelectAllTip", "Select every control of the rig."), [this]() { SelectWholeRig(true); });
-	Add(Select, LOCTEXT("SelectBody", "Body"), LOCTEXT("SelectBodyTip", "Select every control except root, global and body offset."), [this]() { SelectWholeRig(false); });
-	Add(Select, LOCTEXT("Mirror", "Mirror"), LOCTEXT("MirrorTip", "Select the same controls on the other side."), [this]() { MirrorSelection(); });
-	Add(Select, LOCTEXT("SelectRig", "Select rig"), LOCTEXT("SelectRigTip", "Select this character in the level, and its Control Rig track in Sequencer."), [this]() { SelectRigActor(); });
+	// Left: the rig, selection sets, and All, Body and Mirror.
+	Place(EEdge::Left, 117.0, 415.0, 143.0, 49.0, MakeHelperButton(LOCTEXT("SelectRig", "Select Rig"),
+		LOCTEXT("SelectRigTip", "Select this character in the level, and its Control Rig track in Sequencer."), [this]() { SelectRigActor(); }));
 
-	const TSharedRef<SWrapBox> Pose = AddRow(LOCTEXT("PoseRow", "Pose"));
-	AddPose(Pose, LOCTEXT("CopyPose", "Copy"), LOCTEXT("CopyPoseTip", "Copy the pose. With controls selected, only those are copied."),
+	const TSharedRef<SHorizontalBox> SelectRow = SNew(SHorizontalBox);
+	auto AddSelect = [this, &SelectRow](float Fill, const FText& Label, const FText& ToolTip, TFunction<void()> Action)
+	{
+		SelectRow->AddSlot().FillWidth(Fill).Padding(1.f, 0.f)[ MakeHelperButton(Label, ToolTip, MoveTemp(Action)) ];
+	};
+	AddSelect(63.f, LOCTEXT("SelectAll", "All"), LOCTEXT("SelectAllTip", "Select every control of the rig."), [this]() { SelectWholeRig(true); });
+	AddSelect(63.f, LOCTEXT("SelectBody", "Body"), LOCTEXT("SelectBodyTip", "Select every control except root, global and body offset."), [this]() { SelectWholeRig(false); });
+	AddSelect(76.f, LOCTEXT("Mirror", "Mirror"), LOCTEXT("MirrorTip", "Select the same controls on the other side."), [this]() { MirrorSelection(); });
+
+	Place(EEdge::Left, 92.0, 483.0, 212.0, 385.0,
+		SNew(SScrollBox)
+		+ SScrollBox::Slot()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				MakeCaption(LOCTEXT("SelectionSets", "Selection Sets"), TEXT("Bold"), 18, FLinearColor::White)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(26.f).HeightOverride(26.f)
+				[
+					MakeHelperButton(LOCTEXT("NewSet", "+"), LOCTEXT("NewSetTip", "New selection set with the controls selected now."), [this]() { AddSelectionSet(); })
+				]
+			]
+		]
+		+ SScrollBox::Slot()
+		[
+			MakeCaption(LOCTEXT("SetHint", "(ctrl+click to set)\n(alt+click to edit name)"), TEXT("Regular"), 12, HintColor)
+		]
+		+ SScrollBox::Slot().Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			// Room for the three rows of the classic picker, so the row below stays in its place.
+			SNew(SBox).MinDesiredHeight(146.f)[ SAssignNew(SelectionSetBox, SVerticalBox) ]
+		]
+		+ SScrollBox::Slot()
+		[
+			SNew(SBox).HeightOverride(27.f)[ SelectRow ]
+		]
+		+ SScrollBox::Slot().Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			SAssignNew(LongSetBox, SVerticalBox)
+		]);
+
+	// Right: poses, filters and keys.
+	AddTitle(703.0, 171.0, 218.0, LOCTEXT("PoseTitle", "Pose"));
+	AddPose(703.0, 205.0, 107.0, LOCTEXT("CopyPose", "Copy"), LOCTEXT("CopyPoseTip", "Copy the pose. With controls selected, only those are copied."),
 		[this](FString& Message) { return UTatoolsPoseLibrary::CopyPose(CopiedPose, Message); });
-	AddPose(Pose, LOCTEXT("PastePose", "Paste"), LOCTEXT("PastePoseTip", "Key the copied pose at the playhead. With controls selected, only those change."),
+	Add(EEdge::Right, 812.0, 205.0, 109.0, LOCTEXT("MirrorPose", "Mirror"), LOCTEXT("MirrorPoseTip", "Swap left and right at the playhead."), [this]() { MirrorPose(); });
+	AddPose(703.0, 235.0, 218.0, LOCTEXT("PastePose", "Paste Pose"), LOCTEXT("PastePoseTip", "Key the copied pose at the playhead. With controls selected, only those change."),
 		[this](FString& Message) { return UTatoolsPoseLibrary::PastePose(CopiedPose, false, Message); });
-	AddPose(Pose, LOCTEXT("PasteMirrored", "Paste mirrored"), LOCTEXT("PasteMirroredTip", "Key the copied pose with left and right swapped."),
+	AddPose(703.0, 265.0, 218.0, LOCTEXT("PasteMirrored", "Paste Mirrored"), LOCTEXT("PasteMirroredTip", "Key the copied pose with left and right swapped."),
 		[this](FString& Message) { return UTatoolsPoseLibrary::PastePose(CopiedPose, true, Message); });
-	Add(Pose, LOCTEXT("MirrorPose", "Mirror pose"), LOCTEXT("MirrorPoseTip", "Swap left and right at the playhead."), [this]() { MirrorPose(); });
 
-	const TSharedRef<SWrapBox> Keys = AddRow(LOCTEXT("KeyRow", "Key"));
-	AddPose(Keys, LOCTEXT("KeySelected", "Key selected"), LOCTEXT("KeySelectedTip", "Key the selected controls at the playhead."),
-		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(true, Message); });
-	AddPose(Keys, LOCTEXT("KeyAll", "Key whole rig"), LOCTEXT("KeyAllTip", "Key every control at the playhead."),
-		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(false, Message); });
-	AddPose(Keys, LOCTEXT("SwitchIKFK", "Switch IK/FK"), LOCTEXT("SwitchIKFKTip", "Switch the selected arm or leg between IK and FK at the playhead without changing the pose."),
-		[](FString& Message) { return UTatoolsPoseLibrary::SwitchIKFK(Message); });
-
-	const TSharedRef<SWrapBox> Filters = AddRow(LOCTEXT("FilterRow", "Filter"));
-	Add(Filters, LOCTEXT("AlignFirst", "Align to first"), LOCTEXT("AlignFirstTip", "Moves each curve so that the keys selected in the Curve Editor line up with the first one."),
+	AddTitle(703.0, 453.0, 218.0, LOCTEXT("FilterTitle", "Filter"));
+	Add(EEdge::Right, 703.0, 488.0, 150.0, LOCTEXT("AlignFirst", "Align to First"), LOCTEXT("AlignFirstTip", "Moves each curve so that the keys selected in the Curve Editor line up with the first one."),
 		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteAlignToKeyFilter(true); });
-	Add(Filters, LOCTEXT("AlignLast", "Align to last"), LOCTEXT("AlignLastTip", "Moves each curve so that the keys selected in the Curve Editor line up with the last one."),
+	Add(EEdge::Right, 855.0, 488.0, 66.0, LOCTEXT("AlignLast", "Last"), LOCTEXT("AlignLastTip", "Moves each curve so that the keys selected in the Curve Editor line up with the last one."),
 		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteAlignToKeyFilter(false); });
-	Add(Filters, LOCTEXT("ShiftFirst", "Shift first to now"), LOCTEXT("ShiftFirstTip", "Moves the keys selected in the Curve Editor in time, so that the first one is at the playhead."),
-		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteShiftKeysFilter(true); });
-	Add(Filters, LOCTEXT("ShiftLast", "Shift last to now"), LOCTEXT("ShiftLastTip", "Moves the keys selected in the Curve Editor in time, so that the last one is at the playhead."),
-		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteShiftKeysFilter(false); });
-	Add(Filters, LOCTEXT("Euler", "Euler"), LOCTEXT("EulerTip", "Takes the flips out of the rotation keys selected in the Curve Editor."),
+	Add(EEdge::Right, 703.0, 517.0, 218.0, LOCTEXT("Euler", "Euler"), LOCTEXT("EulerTip", "Takes the flips out of the rotation keys selected in the Curve Editor."),
 		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteEulerFilter(); });
+	Add(EEdge::Right, 703.0, 547.0, 150.0, LOCTEXT("ShiftFirst", "Shift First to Now"), LOCTEXT("ShiftFirstTip", "Moves the keys selected in the Curve Editor in time, so that the first one is at the playhead."),
+		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteShiftKeysFilter(true); });
+	Add(EEdge::Right, 855.0, 547.0, 66.0, LOCTEXT("ShiftLast", "Last"), LOCTEXT("ShiftLastTip", "Moves the keys selected in the Curve Editor in time, so that the last one is at the playhead."),
+		[]() { UThreepeatAnimToolsBPLibrary::ThreepeatExecuteShiftKeysFilter(false); });
 
-	SequenceBox = AddRow(LOCTEXT("SequenceRow", "Shots"));
-	LevelBox = AddRow(LOCTEXT("LevelRow", "Levels"));
+	AddPose(693.0, 686.0, 179.0, LOCTEXT("SwitchIKFK", "Switch IK/FK"), LOCTEXT("SwitchIKFKTip", "Switch the selected arm or leg between IK and FK at the playhead without changing the pose."),
+		[](FString& Message) { return UTatoolsPoseLibrary::SwitchIKFK(Message); });
+	AddPose(693.0, 716.0, 179.0, LOCTEXT("KeySelected", "Key Selected"), LOCTEXT("KeySelectedTip", "Key the selected controls at the playhead."),
+		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(true, Message); });
+	AddPose(693.0, 746.0, 179.0, LOCTEXT("KeyAll", "Key Whole Rig"), LOCTEXT("KeyAllTip", "Key every control at the playhead."),
+		[](FString& Message) { return UTatoolsPoseLibrary::KeyControls(false, Message); });
+
+	// The page, when there is more than one.
+	auto HasPages = [this]() { return !Canvas->GetPage().IsEmpty() || Working->GetPages().Num() > 0; };
+	Place(EEdge::Right, 596.0, 811.0, 190.0, 32.0,
+		SNew(STextBlock).Text(LOCTEXT("ShowControls", "Show Controls")).Font(GetFont(TEXT("Bold"), 18)).ColorAndOpacity(FLinearColor::White).Justification(ETextJustify::Center)
+		.Visibility_Lambda([this, HasPages]() { return HasPages() && !bHelperColumns ? EVisibility::HitTestInvisible : EVisibility::Collapsed; }));
+	Place(EEdge::Right, 793.0, 806.0, 164.0, 40.0,
+		SNew(SComboButton)
+		.ToolTipText(LOCTEXT("ShowControlsTip", "Which page of buttons to show."))
+		.OnGetMenuContent(this, &STatoolsPickerPanel::MakePageMenu)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		.Visibility_Lambda([HasPages]() { return HasPages() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.ButtonContent()
+		[
+			SNew(STextBlock).Text_Lambda([this]() { return GetPageLabel(Canvas->GetPage()); }).Font(GetFont(TEXT("Bold"), 16)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		]);
+	Place(EEdge::Left, 10.0, 955.0, 150.0, 44.0,
+		SNew(STextBlock).Text_Lambda([this]() { return GetPageLabel(Canvas->GetPage()); }).Font(GetFont(TEXT("Bold"), 24)).ColorAndOpacity(FLinearColor::White)
+		.Justification(ETextJustify::Center).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Visibility_Lambda([this]() { return Working->PagesBelow > 0.f && !bHelperColumns ? EVisibility::HitTestInvisible : EVisibility::Collapsed; }));
+
+	auto AddFavorites = [&](double Y, double Height, const FText& Title, TSharedPtr<SVerticalBox>& Box)
+	{
+		AddTitle(690.0, Y, 260.0, Title);
+		Place(EEdge::Right, 690.0, Y + 33.0, 260.0, 22.0, MakeCaption(LOCTEXT("FavoriteHint", "(ctrl+click to set)"), TEXT("Regular"), 12, HintColor));
+		Place(EEdge::Right, 712.0, Y + 58.0, 221.0, Height,
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()[ SAssignNew(Box, SVerticalBox) ]);
+	};
+	AddFavorites(866.0, 120.0, LOCTEXT("LevelTitle", "Level Select"), LevelBox);
+	AddFavorites(1050.0, 90.0, LOCTEXT("SequenceTitle", "Level Sequence Select"), SequenceBox);
 	RebuildFavorites(false);
 	RebuildFavorites(true);
+}
 
-	return SNew(SExpandableArea)
-		.HeaderContent()[ SNew(STextBlock).Text(LOCTEXT("Helpers", "Helpers")) ]
-		.BodyContent()[ Rows ];
+void STatoolsPickerPanel::UpdateHelperLayout()
+{
+	using namespace TatoolsHelpers;
+	if (bEditMode)
+	{
+		return; // The layout must not jump while buttons are being moved.
+	}
+	// The places of the helpers in the classic layout.
+	static const FBox2D Taken[] = {
+		FBox2D(FVector2D(92.0, 415.0), FVector2D(304.0, 868.0)),
+		FBox2D(FVector2D(703.0, 171.0), FVector2D(921.0, 292.0)),
+		FBox2D(FVector2D(703.0, 453.0), FVector2D(921.0, 574.0)),
+		FBox2D(FVector2D(693.0, 686.0), FVector2D(872.0, 773.0)),
+		FBox2D(FVector2D(596.0, 806.0), FVector2D(957.0, 846.0)),
+		FBox2D(FVector2D(690.0, 866.0), FVector2D(950.0, FrameHeight)) };
+	const FVector2D& Size = Working->CanvasSize;
+	const double Fit = FMath::Min(ClassicWidth / FMath::Max(Size.X, 1.0), FrameHeight / FMath::Max(Size.Y, 1.0));
+	const double Left = (ClassicWidth - Size.X * Fit) * 0.5;
+	bHelperColumns = false;
+	for (const FTatoolsPickerButton& Button : Working->Buttons)
+	{
+		const FVector2D Center = Button.Position * Fit + FVector2D(Left, 0.0);
+		const FBox2D Box(Center - Button.Size * Fit * 0.5, Center + Button.Size * Fit * 0.5);
+		for (const FBox2D& Place : Taken)
+		{
+			bHelperColumns |= Place.Intersect(Box);
+		}
+	}
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 // ------------------------------------------------------------------------------------ Characters
@@ -238,30 +470,45 @@ void STatoolsPickerPanel::RebuildSelectionSets()
 		return;
 	}
 	SelectionSetBox->ClearChildren();
+	LongSetBox->ClearChildren();
+	const FSlateFontInfo Font = TatoolsHelpers::GetFont(TEXT("Regular"), 12);
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	TSharedPtr<SHorizontalBox> Row;
+	// Two sets in a row. Long names get a row of their own, under All, Body and Mirror.
+	auto AddSet = [&](const FString& Name, const TSharedRef<SWidget>& Widget)
+	{
+		const TSharedRef<SWidget> Sized = SNew(SBox).HeightOverride(37.f)[ Widget ];
+		if (Measure->Measure(Name, Font).X > 94.0)
+		{
+			LongSetBox->AddSlot().AutoHeight().Padding(2.f)[ Sized ];
+			return;
+		}
+		if (!Row.IsValid() || Row->NumSlots() == 2)
+		{
+			SelectionSetBox->AddSlot().AutoHeight()[ SAssignNew(Row, SHorizontalBox) ];
+		}
+		Row->AddSlot().FillWidth(1.f).Padding(2.f)[ Sized ];
+	};
 	for (int32 Index = 0; Index < Working->SelectionSets.Num(); ++Index)
 	{
 		const FTatoolsSelectionSet& Set = Working->SelectionSets[Index];
 		if (Index == RenamingSet)
 		{
 			TSharedPtr<SEditableTextBox> TextBox;
-			SelectionSetBox->AddSlot()
-			[
-				SNew(SBox).MinDesiredWidth(90.f)
-				[
-					SAssignNew(TextBox, SEditableTextBox)
-					.Text(FText::FromString(Set.Name))
-					.SelectAllTextWhenFocused(true)
-					.OnTextCommitted_Lambda([this, Index](const FText& Text, ETextCommit::Type Type)
+			AddSet(Set.Name,
+				SAssignNew(TextBox, SEditableTextBox)
+				.Font(Font)
+				.Text(FText::FromString(Set.Name))
+				.SelectAllTextWhenFocused(true)
+				.OnTextCommitted_Lambda([this, Index](const FText& Text, ETextCommit::Type Type)
+				{
+					// Rebuilding removes this box, which commits it a second time.
+					if (RenamingSet == Index)
 					{
-						// Rebuilding removes this box, which commits it a second time.
-						if (RenamingSet == Index)
-						{
-							RenamingSet = INDEX_NONE;
-							RenameSelectionSet(Index, Type == ETextCommit::OnCleared ? FString() : Text.ToString());
-						}
-					})
-				]
-			];
+						RenamingSet = INDEX_NONE;
+						RenameSelectionSet(Index, Type == ETextCommit::OnCleared ? FString() : Text.ToString());
+					}
+				}));
 			// The box can take the keyboard once it has been drawn.
 			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([Weak = TWeakPtr<SEditableTextBox>(TextBox)](double, float)
 			{
@@ -273,11 +520,12 @@ void STatoolsPickerPanel::RebuildSelectionSets()
 			}));
 			continue;
 		}
-		SelectionSetBox->AddSlot()
-		[
+		AddSet(Set.Name,
 			SNew(SButton)
-			.Text(FText::FromString(Set.Name))
+			.ButtonStyle(&TatoolsHelpers::GetSetStyle())
 			.ButtonColorAndOpacity(Set.Color)
+			.ContentPadding(FMargin(2.f, 0.f))
+			.VAlign(VAlign_Center)
 			.ToolTipText(FText::Format(LOCTEXT("SetTip", "{0}: {1} controls\n\nClick to select.\nShift+click adds them to the selection, Ctrl+Shift+click takes them out.\nCtrl+click fills this set with the controls selected now.\nAlt+click renames it."),
 				FText::FromString(Set.Name), FText::AsNumber(Set.Controls.Num())))
 			.OnClicked_Lambda([this, Index]()
@@ -285,12 +533,15 @@ void STatoolsPickerPanel::RebuildSelectionSets()
 				OnSelectionSetClicked(Index);
 				return FReply::Handled();
 			})
-		];
+			[
+				SNew(STextBlock).Text(FText::FromString(Set.Name)).Font(Font).ColorAndOpacity(FLinearColor::White)
+				.Justification(ETextJustify::Center).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			]);
 	}
-	SelectionSetBox->AddSlot()
-	[
-		MakeButton(LOCTEXT("NewSet", "+"), LOCTEXT("NewSetTip", "New selection set with the controls selected now."), [this]() { AddSelectionSet(); })
-	];
+	if (Row.IsValid() && Row->NumSlots() == 1)
+	{
+		Row->AddSlot().FillWidth(1.f).Padding(2.f)[ SNew(SBox) ]; // Keeps the last one half a row wide.
+	}
 }
 
 void STatoolsPickerPanel::OnSelectionSetClicked(int32 Index)
@@ -372,7 +623,7 @@ TArray<FString> STatoolsPickerPanel::LoadFavorites(bool bLevels)
 
 void STatoolsPickerPanel::RebuildFavorites(bool bLevels)
 {
-	const TSharedPtr<SWrapBox>& Box = bLevels ? LevelBox : SequenceBox;
+	const TSharedPtr<SVerticalBox>& Box = bLevels ? LevelBox : SequenceBox;
 	Box->ClearChildren();
 	const TArray<FString> Paths = LoadFavorites(bLevels);
 	// Always one free button, so there is no limit.
@@ -384,7 +635,10 @@ void STatoolsPickerPanel::RebuildFavorites(bool bLevels)
 		const FText ToolTip = bSet
 			? FText::Format(LOCTEXT("FavoriteTip", "{0}\n\nClick to open.\nCtrl+click puts the open one here instead.\nAlt+click empties this button."), FText::FromString(Paths[Index]))
 			: bLevels ? LOCTEXT("EmptyLevelTip", "Ctrl+click puts the open level here.") : LOCTEXT("EmptySequenceTip", "Ctrl+click puts the open Level Sequence here.");
-		Box->AddSlot()[ MakeButton(Label, ToolTip, [this, bLevels, Index]() { OnFavoriteClicked(bLevels, Index); }) ];
+		Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 3.f)
+		[
+			SNew(SBox).HeightOverride(27.f)[ MakeHelperButton(Label, ToolTip, [this, bLevels, Index]() { OnFavoriteClicked(bLevels, Index); }) ]
+		];
 	}
 }
 

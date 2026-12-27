@@ -54,6 +54,9 @@
 namespace TatoolsPanel
 {
 	static constexpr int32 MaxUndo = 30;
+	/** How much of the window the picker gets, and how much while the layout is edited. */
+	static constexpr float PickerShare = 0.82f;
+	static constexpr float PickerShareEditing = 0.55f;
 	static const TCHAR* FileTypes = TEXT("Tatools preset (*.tatools.json)|*.tatools.json|JSON (*.json)|*.json");
 
 	static const void* GetParentWindow(const TSharedRef<SWidget>& Widget)
@@ -110,38 +113,21 @@ void STatoolsPickerPanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight().Padding(8.f, 0.f, 8.f, 4.f)
 		[
 			SNew(STextBlock).AutoWrapText(true).Text(this, &STatoolsPickerPanel::GetStatusText)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(8.f, 0.f, 8.f, 4.f)
-		[
-			SAssignNew(PageBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
+			.Visibility_Lambda([this]() { return GetStatusText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
-			SNew(SSplitter).Orientation(Orient_Vertical)
-			+ SSplitter::Slot().Value(0.5f)
+			SAssignNew(Splitter, SSplitter).Orientation(Orient_Vertical)
+			+ SSplitter::Slot().Value(TatoolsPanel::PickerShare)
 			[
-				SAssignNew(Canvas, STatoolsPickerCanvas)
-				.OnSelectControls(this, &STatoolsPickerPanel::SelectControls)
-				.OnSetValue(this, &STatoolsPickerPanel::SetControlValues)
-				.OnEditStarted(this, &STatoolsPickerPanel::PushUndo)
-				.OnEdited(this, &STatoolsPickerPanel::SaveWorking)
-				.OnUndo(this, &STatoolsPickerPanel::Undo)
-				.OnPickedButtonsChanged(this, &STatoolsPickerPanel::OnPickedButtonsChanged)
+				MakePicker()
 			]
-			+ SSplitter::Slot().Value(0.5f)
+			+ SSplitter::Slot().Value(1.f - TatoolsPanel::PickerShare)
 			[
 				SNew(SScrollBox)
-				+ SScrollBox::Slot().Padding(6.f)
-				[
-					SAssignNew(SelectionSetBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
-				]
 				+ SScrollBox::Slot()
 				[
 					MakeEditPanel()
-				]
-				+ SScrollBox::Slot()
-				[
-					MakeHelpers()
 				]
 				+ SScrollBox::Slot()
 				[
@@ -266,11 +252,7 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeToolbar()
 		[
 			MakeToggle(LOCTEXT("Edit", "Edit layout"), LOCTEXT("EditTip", "Move, add and change buttons. Drag to move, Shift to pick several, Delete to remove, arrow keys to nudge, Ctrl+Z to undo."),
 				[this]() { return bEditMode; },
-				[this](bool bOn)
-				{
-					bEditMode = bOn;
-					Canvas->SetEditMode(bOn);
-				})
+				[this](bool bOn) { SetEditMode(bOn); })
 		]
 		+ SWrapBox::Slot().VAlign(VAlign_Center)
 		[
@@ -423,7 +405,6 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeEditPanel()
 					}
 					while (Pages.Contains(Name));
 					Canvas->SetPage(Name);
-					RebuildPages();
 				})
 			]
 			+ SWrapBox::Slot()
@@ -758,32 +739,39 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeBatchPanel()
 		];
 }
 
-void STatoolsPickerPanel::RebuildPages()
+TSharedRef<SWidget> STatoolsPickerPanel::MakePageMenu()
 {
-	PageBox->ClearChildren();
+	FMenuBuilder Menu(true, nullptr);
 	TArray<FString> Pages = Working->GetPages();
 	if (!Canvas->GetPage().IsEmpty())
 	{
-		Pages.AddUnique(Canvas->GetPage());
-	}
-	if (Pages.Num() == 0)
-	{
-		return;
+		Pages.AddUnique(Canvas->GetPage()); // A new page without buttons.
 	}
 	Pages.Insert(FString(), 0);
 	for (const FString& Page : Pages)
 	{
-		PageBox->AddSlot()
-		[
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked_Lambda([this, Page]() { return Canvas->GetPage() == Page ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-			.OnCheckStateChanged_Lambda([this, Page](ECheckBoxState) { Canvas->SetPage(Page); })
-			[
-				SNew(STextBlock).Margin(FMargin(6.f, 2.f)).Text(Page.IsEmpty() ? LOCTEXT("MainPage", "Main") : FText::FromString(Page))
-			]
-		];
+		Menu.AddMenuEntry(GetPageLabel(Page), FText::GetEmpty(), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSPLambda(this, [this, Page]() { Canvas->SetPage(Page); }), FCanExecuteAction(),
+				FIsActionChecked::CreateSPLambda(this, [this, Page]() { return Canvas->GetPage() == Page; })),
+			NAME_None, EUserInterfaceActionType::RadioButton);
 	}
+	return Menu.MakeWidget();
+}
+
+FText STatoolsPickerPanel::GetPageLabel(const FString& Page) const
+{
+	const FString& Name = Page.IsEmpty() ? Working->MainPageName : Page;
+	return Name.IsEmpty() ? LOCTEXT("MainPage", "Main") : FText::FromString(Name);
+}
+
+void STatoolsPickerPanel::SetEditMode(bool bOn)
+{
+	bEditMode = bOn;
+	Canvas->SetEditMode(bOn);
+	const float Share = bOn ? TatoolsPanel::PickerShareEditing : TatoolsPanel::PickerShare;
+	Splitter->SlotAt(0).SetSizeValue(Share);
+	Splitter->SlotAt(1).SetSizeValue(1.f - Share);
+	UpdateHelperLayout();
 }
 
 // --------------------------------------------------------------------------------------------- Rig
@@ -1000,7 +988,7 @@ FText STatoolsPickerPanel::GetStatusText() const
 	case ETatoolsMatch::Locked:
 		return FText::Format(LOCTEXT("LockedState", "{0}: preset locked."), Rig);
 	default:
-		return Rig;
+		return FText::GetEmpty(); // The toolbar already names the character.
 	}
 }
 
@@ -1025,7 +1013,7 @@ void STatoolsPickerPanel::ReloadFromSubsystem()
 	Canvas->SetPreset(Working);
 	OnPickedButtonsChanged();
 	RebuildSelectionSets();
-	RebuildPages();
+	UpdateHelperLayout();
 	SliderTransaction.Reset(); // A reload ends any drag.
 }
 

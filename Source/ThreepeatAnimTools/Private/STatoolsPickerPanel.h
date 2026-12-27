@@ -14,6 +14,10 @@
 #include "Widgets/SCompoundWidget.h"
 
 class IStructureDetailsView;
+class SBox;
+class SCanvas;
+class SSplitter;
+class SVerticalBox;
 class SWrapBox;
 struct FPropertyChangedEvent;
 
@@ -34,7 +38,15 @@ private:
 	TSharedRef<SWidget> MakeFileMenu();
 	TSharedRef<SWidget> MakeBackgroundMenu();
 	TSharedRef<SWidget> MakeEditPanel();
-	TSharedRef<SWidget> MakeHelpers();
+	/** The character with the helper buttons around it, where the classic picker has them. */
+	TSharedRef<SWidget> MakePicker();
+	void AddHelpers(SCanvas& Frame);
+	TSharedRef<SWidget> MakeHelperButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
+	TSharedRef<SWidget> MakePageMenu();
+	FText GetPageLabel(const FString& Page) const;
+	void SetEditMode(bool bOn);
+	/** Gives the helpers columns of their own when buttons of the preset are in their places. */
+	void UpdateHelperLayout();
 	TSharedRef<SWidget> MakeRigMenu();
 	TSharedRef<SWidget> MakeLoopPanel();
 	TSharedRef<SWidget> MakeInsertPanel();
@@ -45,7 +57,6 @@ private:
 	TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, TFunction<void()> Action);
 	TSharedRef<IStructureDetailsView> MakeDetails(const TSharedRef<FStructOnScope>& Data);
 	void RebuildSelectionSets();
-	void RebuildPages();
 	void RebuildPoses();
 
 	// Rig
@@ -107,9 +118,14 @@ private:
 	TatoolsPrivate::FSnapshotOptions SnapshotOptions;
 
 	TSharedPtr<STatoolsPickerCanvas> Canvas;
-	TSharedPtr<SWrapBox> SelectionSetBox;
-	TSharedPtr<SWrapBox> SequenceBox;
-	TSharedPtr<SWrapBox> LevelBox;
+	TSharedPtr<SSplitter> Splitter;
+	TSharedPtr<SVerticalBox> SelectionSetBox;
+	/** Sets with names too long for half a row, under All, Body and Mirror. */
+	TSharedPtr<SVerticalBox> LongSetBox;
+	TSharedPtr<SVerticalBox> SequenceBox;
+	TSharedPtr<SVerticalBox> LevelBox;
+	/** False: the preset leaves room around the character, as the classic picker does. */
+	bool bHelperColumns = false;
 	/** The selection set whose name is being typed. */
 	int32 RenamingSet = INDEX_NONE;
 	/** The set buttons are made again once the mouse button is up. */
@@ -131,7 +147,6 @@ private:
 	};
 	TArray<TSharedRef<FPoseTile>> PoseTiles;
 	TSharedPtr<SWrapBox> PoseBox;
-	TSharedPtr<SWrapBox> PageBox;
 	FTatoolsPose CopiedPose;
 	FString PoseName;
 	TSharedPtr<FStructOnScope> BlockingData;
