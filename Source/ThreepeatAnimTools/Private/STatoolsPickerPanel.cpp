@@ -1,6 +1,7 @@
 // Copyright Threepeat LLC, 2024. All Rights Reserved.
 
 #include "STatoolsPickerPanel.h"
+#include "STatoolsPolishWizard.h"
 #include "TatoolsCompat.h"
 #include "TatoolsLoopLibrary.h"
 
@@ -17,6 +18,7 @@
 #include "Engine/Texture2D.h"
 #include "Factories/DataTableFactory.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
@@ -676,6 +678,11 @@ TSharedRef<SWidget> STatoolsPickerPanel::MakeBlockingPanel()
 					const bool bOk = UTatoolsLoopLibrary::BlockingToSpline(*reinterpret_cast<const FTatoolsBlockingSettings*>(BlockingData->GetStructMemory()), Message);
 					Notify(Message, bOk);
 				})
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f, 6.f, 6.f).HAlign(HAlign_Left)
+			[
+				MakeButton(LOCTEXT("OpenPolish", "Anticipation, arcs and overlap..."),
+					LOCTEXT("OpenPolishTip", "Opens a wizard that adds these to smooth keys, with a live preview. Works after Blocking to spline and on any other animation of the rig."), []() { FGlobalTabmanager::Get()->TryInvokeTab(STatoolsPolishWizard::TabName); })
 			]
 		];
 }

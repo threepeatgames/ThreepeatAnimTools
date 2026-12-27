@@ -4,6 +4,7 @@
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLayout.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsLoopMath.h"
 #include "../Source/ThreepeatAnimTools/Private/Core/TatoolsMotionMath.h"
+#include "../Source/ThreepeatAnimTools/Private/Core/TatoolsPolishMath.h"
 
 #include <cstdio>
 
@@ -511,8 +512,179 @@ static void TestBlocking()
 	CHECK(LeaveFrame(0, 8, 20, 3) < 0.0);
 }
 
+/** Holds at 0, moves to 100 between two frames, and holds there. */
+static FPolishPath OneMove(int Leave, int Arrive, int Last)
+{
+	FPolishPath Path;
+	for (std::vector<double>& Axis : Path.Axis) Axis.assign(size_t(Last + 1), 0.0);
+	for (int F = 0; F <= Last; ++F) Path.Axis[0][F] = 100.0 * SmoothStep5(double(F - Leave) / (Arrive - Leave));
+	return Path;
+}
+
+static double BiggestJolt(const std::vector<double>& X)
+{
+	double Result = 0.0;
+	for (size_t I = 2; I < X.size(); ++I) Result = std::max(Result, std::fabs(X[I] - 2.0 * X[I - 1] + X[I - 2]));
+	return Result;
+}
+
+static void TestMoves()
+{
+	// The keys that Blocking to spline leaves behind: pose, leave, pose, end. The hold drifts 3%.
+	FPolishPath Path = OneMove(20, 32, 60);
+	for (int F = 0; F <= 20; ++F) Path.Axis[0][F] = 3.0 * F / 20.0;
+	std::vector<FPolishMove> Moves = FindMoves(Path, { 0, 20, 32, 60 });
+	CHECK(Moves.size() == 1 && Moves[0].Start == 20 && Moves[0].End == 32 && Moves[0].Hold == 20);
+
+	// The same motion with a key on every frame finds about the same move.
+	Path = OneMove(20, 32, 60);
+	Moves = FindMoves(Path, FindTurningFrames(Path, 30.0));
+	CHECK(Moves.size() == 1);
+	if (Moves.size() == 1)
+	{
+		NEAR(Moves[0].Start, 20, 2);
+		NEAR(Moves[0].End, 32, 2);
+		CHECK(CanAnticipate(Moves[0]));
+	}
+
+	// A swing back and forth has no holds, so nothing to wind up in. It turns at every quarter wave.
+	for (int F = 0; F <= 60; ++F) Path.Axis[0][F] = 50.0 * std::cos(Pi * F / 15.0);
+	const std::vector<int> Turns = FindTurningFrames(Path, 30.0);
+	Moves = FindMoves(Path, Turns);
+	CHECK(Moves.size() == 4);
+	for (const FPolishMove& Move : Moves)
+	{
+		CHECK(!CanAnticipate(Move));
+		NEAR(Move.Start % 15, Move.Start % 15 > 7 ? 14 : 0, 1);
+		CHECK(Move.RunEnd == Move.End);
+	}
+
+	// Passing through a pose on the way counts as one long run.
+	Path = OneMove(10, 30, 40);
+	Moves = FindMoves(Path, { 0, 10, 20, 30, 40 });
+	CHECK(Moves.size() == 2 && Moves[0].RunEnd == 30 && Moves[1].Hold == 0);
+
+	// Nothing moves.
+	Path = OneMove(10, 30, 40);
+	Path.Axis[0].assign(41, 7.0);
+	CHECK(FindMoves(Path, FindTurningFrames(Path, 30.0)).empty());
+}
+
+static void TestAnticipation()
+{
+	const FPolishPath Path = OneMove(20, 32, 60);
+	FPolishMove Move;
+	Move.Start = 20;
+	Move.End = Move.RunEnd = 32;
+	Move.Hold = 20;
+	FPolishPath Out = Path;
+	AddAnticipation(Out, Path, Move, 0.2, 6.0);
+	for (int F = 0; F <= 14; ++F) NEAR(Out.Axis[0][F], 0.0, 1e-9);
+	NEAR(Out.Axis[0][20], -20.0, 1e-9);
+	for (int F = 32; F <= 60; ++F) NEAR(Out.Axis[0][F], 100.0, 1e-9); // arrives on the same frame
+
+	Move.Hold = 3; // half the time, so half the size
+	Out = Path;
+	AddAnticipation(Out, Path, Move, 0.2, 6.0);
+	NEAR(Out.Axis[0][17], 0.0, 1e-9);
+	NEAR(Out.Axis[0][20], -10.0, 1e-9);
+
+	Move.Hold = 0;
+	Out = Path;
+	AddAnticipation(Out, Path, Move, 0.2, 6.0);
+	for (int F = 0; F <= 60; ++F) NEAR(Out.Axis[0][F], Path.Axis[0][F], 0.0);
+}
+
+static void TestArcs()
+{
+	// From (50, -50) to (50, 50) around a shoulder at the origin: a quarter circle with radius 70.7.
+	FPolishPath Path = OneMove(0, 20, 20);
+	for (int F = 0; F <= 20; ++F)
+	{
+		Path.Axis[1][F] = Path.Axis[0][F] - 50.0;
+		Path.Axis[0][F] = 50.0;
+	}
+	FPolishMove Move;
+	Move.End = Move.RunEnd = 20;
+	const std::vector<FVec3> Shoulder(21);
+	FPolishPath Out = Path;
+	AddSwing(Out, Path, Move, Shoulder, 1.0);
+	for (int F = 0; F <= 20; ++F) CHECK(std::hypot(Out.Axis[0][F], Out.Axis[1][F]) <= std::hypot(50.0, 50.0) + 1e-9); // never out of reach
+	NEAR(Out.Axis[0][10], std::hypot(50.0, 50.0), 1e-6);
+	NEAR(Out.Axis[0][0], 50.0, 1e-9);
+	NEAR(Out.Axis[1][20], 50.0, 1e-9);
+	CHECK(BiggestJolt(Out.Axis[0]) < 1.8 * BiggestJolt(Path.Axis[1])); // eases in and out with the move
+
+	// Passing through both poses at full speed: the arc may not turn sharply in the pose.
+	FPolishPath Through = Path;
+	for (int F = 0; F <= 20; ++F) Through.Axis[1][F] = -50.0 + 5.0 * F;
+	for (std::vector<double>& Axis : Through.Axis) Axis.insert(Axis.begin(), 5, Axis.front()), Axis.insert(Axis.end(), 5, Axis.back());
+	for (int F = 0; F <= 30; ++F) Through.Axis[1][F] = -75.0 + 5.0 * F;
+	FPolishMove Middle;
+	Middle.Start = 5;
+	Middle.End = Middle.RunEnd = 25;
+	CHECK(!IsAtRest(Through, Middle, 5) && !IsAtRest(Through, Middle, 25) && IsAtRest(Path, Move, 0));
+	FPolishPath Bent = Through;
+	AddSwing(Bent, Through, Middle, std::vector<FVec3>(31), 1.0);
+	NEAR(Bent.Axis[0][6], 50.0, 0.2);
+	NEAR(Bent.Axis[0][24], 50.0, 0.2);
+	CHECK(Bent.Axis[0][15] > 70.0);
+
+	// A punch away from the shoulder stays straight, and so does something that swings already.
+	for (int F = 0; F <= 20; ++F) Path.Axis[1][F] = 0.0, Path.Axis[0][F] = 20.0 + 2.0 * F;
+	Out = Path;
+	NEAR(AddSwing(Out, Path, Move, Shoulder, 1.0), 0.0, 1e-9);
+	for (int F = 0; F <= 20; ++F) Path.Axis[0][F] = 60.0 * std::cos(0.05 * F), Path.Axis[1][F] = 60.0 * std::sin(0.05 * F);
+	Out = Path;
+	NEAR(AddSwing(Out, Path, Move, Shoulder, 1.0), 0.0, 1e-9);
+
+	const FPolishPath Line = OneMove(0, 20, 20);
+	Out = Line;
+	NEAR(AddBow(Out, Line, Move, std::vector<FVec3>(21, FVec3{ 0.0, 0.0, -1.0 }), 0.4), 10.0, 1e-6);
+	NEAR(Out.Axis[2][10], -10.0, 1e-6);
+	NEAR(Out.Axis[2][20], 0.0, 1e-9);
+}
+
+static void TestOverlap()
+{
+	const std::vector<double> X = OneMove(10, 22, 80).Axis[0];
+	auto Halfway = [](const std::vector<double>& V) { size_t I = 0; while (V[I] < 50.0) ++I; return double(I) - (V[I] - 50.0) / (V[I] - V[I - 1]); };
+	auto Highest = [](const std::vector<double>& V) { return *std::max_element(V.begin(), V.end()); };
+	std::vector<double> Tight = X, Loose = X, Late = X;
+	AddDrag(Tight, 3.0, 0.0);
+	AddDrag(Loose, 3.0, 1.0);
+	AddDrag(Late, 6.0, 0.0);
+	NEAR(Halfway(Tight) - Halfway(X), 3.0, 0.75);
+	CHECK(Halfway(Late) > Halfway(Tight) + 2.0);
+	CHECK(Highest(Tight) < 100.5);
+	CHECK(Highest(Loose) > 104.0 && Highest(Loose) < 125.0);
+	for (const std::vector<double>* V : { &Tight, &Loose, &Late })
+	{
+		NEAR((*V)[0], 0.0, 1e-9);
+		NEAR((*V)[60], 100.0, 0.5); // settled on the pose
+		NEAR(V->back(), X.back(), 1e-9);
+		CHECK(BiggestJolt(*V) < 1.5 * BiggestJolt(X));
+	}
+	std::vector<double> Same = X;
+	AddDrag(Same, 0.0, 1.0);
+	CHECK(Same == X);
+
+	// Still moving when the range ends: it has to meet the keys after it.
+	std::vector<double> Ramp(41);
+	for (int F = 0; F <= 40; ++F) Ramp[F] = 5.0 * F;
+	std::vector<double> Behind = Ramp;
+	AddDrag(Behind, 3.0, 0.5);
+	NEAR(Behind[20], 5.0 * 20 - 5.0 * 3.0 * 2.0 * 0.675 / 1.675, 1.0);
+	NEAR(Behind[40], 200.0, 1e-9);
+	NEAR(Behind[1], 5.0, 2.0); // and it leaves the start without a jump
+}
+
 int main()
 {
+	TestMoves();
+	TestAnticipation();
+	TestArcs();
+	TestOverlap();
 	TestBlocking();
 	TestInertialOffset();
 	TestScalarLoop();

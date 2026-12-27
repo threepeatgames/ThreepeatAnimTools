@@ -1966,29 +1966,7 @@ namespace TatoolsLoop
 		UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Take.Section);
 		auto IsFoot = [&Settings](const FName& Name) { return Settings.FootControls.Contains(Name) || Settings.FootControls.Contains(TatoolsPrivate::WithoutModule(Name)); };
 
-		TSet<FName> FootCarriers;
-		for (const FRigElementKey& Key : Hierarchy->GetAllKeys(false, ERigElementType::Control))
-		{
-			if (IsFoot(Key.Name))
-			{
-				FootCarriers.Add(Key.Name);
-				TArray<FRigElementKey> Pending = { Key };
-				while (Pending.Num() > 0)
-				{
-					const FRigElementKey Child = Pending.Pop();
-					for (const FRigElementKey& Parent : Hierarchy->GetParents(Child, false))
-					{
-						// Every space a control could switch to is listed as a parent. Those it does not use have no weight.
-						if (!Hierarchy->GetParentWeight(Child, Parent).IsAlmostZero() && !FootCarriers.Contains(Parent.Name))
-						{
-							FootCarriers.Add(Parent.Name);
-							Pending.Add(Parent);
-						}
-					}
-				}
-			}
-		}
-
+		const TSet<FName> FootCarriers = GetFootCarriers(*Hierarchy, Settings.FootControls);
 		TArray<FBlockControl> Controls;
 		TArray<FText> ChangesSpace;
 		std::vector<std::vector<double>> KeyFrames;
